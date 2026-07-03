@@ -4,7 +4,7 @@ import re
 import uuid
 from datetime import datetime
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update, delete
 from pydantic import BaseModel
@@ -91,6 +91,131 @@ async def get_project(project_id: str, db: AsyncSession = Depends(get_db)):
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
     return project
+
+@router.post("/api/projects/preview")
+async def preview_project_file(
+    file: UploadFile = File(...),
+    old_temp_file_path: Optional[str] = Query(None)
+):
+    """Đọc nhanh cấu trúc tệp RFP, trả về xem trước 5 dòng đầu và gợi ý nhận diện cột cho mỗi Sheet/Bảng."""
+    from openpyxl import load_workbook
+    from docx import Document
+    from backend.worker.tasks import detect_columns
+
+    file_bytes = await file.read()
+
+    # 1. Xác thực tệp tin đầu vào
+    try:
+        validate_rfp_file(file.filename, file_bytes)
+    except ValidationError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    # 2. Khởi tạo MinIO storage
+    try:
+        storage = MinIOStorage(
+            endpoint_url=f"http://{os.getenv('MINIO_ENDPOINT', '127.0.0.1:9000')}",
+            access_key=os.getenv("MINIO_ACCESS_KEY", "minioadmin"),
+            secret_key=os.getenv("MINIO_SECRET_KEY", "minioadmin"),
+            secure=False
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to initialize storage: {str(e)}")
+
+    # 3. Nếu có tệp tạm cũ (người dùng đổi file), xóa dọn dẹp
+    if old_temp_file_path and "/" in old_temp_file_path:
+        try:
+            old_bucket, old_key = old_temp_file_path.split("/", 1)
+            storage.delete_file(old_bucket, old_key)
+        except Exception:
+            pass  # Bỏ qua lỗi xóa tệp cũ
+
+    # 4. Lưu tệp tạm lên MinIO
+    _, ext = os.path.splitext(file.filename)
+    temp_object_key = f"temp/{str(uuid.uuid4())}{ext}"
+    storage.upload_file("rfp-requests", temp_object_key, file_bytes, file.content_type or "application/octet-stream")
+    temp_file_path = f"rfp-requests/{temp_object_key}"
+
+    # 5. Trích xuất preview và candidate mappings
+    items = []
+    ext_lower = ext.lower()
+    max_preview_rows = 5
+
+    if ext_lower in (".xlsx", ".xls"):
+        wb = load_workbook(io.BytesIO(file_bytes), read_only=True)
+        for sheet_name in wb.sheetnames:
+            sheet = wb[sheet_name]
+            if sheet.max_row is None or sheet.max_row < 1:
+                continue
+
+            # Đọc headers
+            headers = []
+            for col in range(1, (sheet.max_column or 0) + 1):
+                val = sheet.cell(row=1, column=col).value
+                headers.append(str(val).strip() if val is not None else "")
+
+            # Đọc tối đa 5 dòng preview (bắt đầu từ dòng 2)
+            preview_rows = []
+            for r_idx in range(2, min((sheet.max_row or 1) + 1, 2 + max_preview_rows)):
+                row_data = []
+                for col in range(1, (sheet.max_column or 0) + 1):
+                    val = sheet.cell(row=r_idx, column=col).value
+                    row_data.append(str(val).strip() if val is not None else "")
+                preview_rows.append(row_data)
+
+            # Dự đoán cột ứng viên
+            req_col, status_col, resp_col = detect_columns(headers)
+
+            items.append({
+                "id": f"sheet_{sheet_name}",
+                "type": "excel",
+                "name": sheet_name,
+                "headers": headers,
+                "preview_rows": preview_rows,
+                "candidate_mapping": {
+                    "req_col": req_col,
+                    "status_col": status_col,
+                    "resp_col": resp_col
+                },
+                "skip": False
+            })
+        wb.close()
+
+    elif ext_lower == ".docx":
+        doc = Document(io.BytesIO(file_bytes))
+        for t_idx, table in enumerate(doc.tables):
+            if not table.rows:
+                continue
+
+            # Đọc headers từ hàng đầu tiên
+            headers = [cell.text.strip() for cell in table.rows[0].cells]
+
+            # Đọc tối đa 5 dòng preview (bắt đầu từ dòng 1 = hàng dữ liệu đầu tiên)
+            preview_rows = []
+            for r_idx in range(1, min(len(table.rows), 1 + max_preview_rows)):
+                row_data = [cell.text.strip() for cell in table.rows[r_idx].cells]
+                preview_rows.append(row_data)
+
+            # Dự đoán cột ứng viên
+            req_col, status_col, resp_col = detect_columns(headers)
+
+            items.append({
+                "id": f"table_{t_idx}",
+                "type": "table",
+                "name": f"Bảng {t_idx + 1}",
+                "headers": headers,
+                "preview_rows": preview_rows,
+                "candidate_mapping": {
+                    "req_col": req_col,
+                    "status_col": status_col,
+                    "resp_col": resp_col
+                },
+                "skip": False
+            })
+
+    return {
+        "temp_file_path": temp_file_path,
+        "items": items
+    }
 
 @router.post("/api/projects", response_model=ProjectResponse)
 async def create_project(
