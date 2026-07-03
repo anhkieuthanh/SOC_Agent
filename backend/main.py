@@ -1,6 +1,31 @@
-def main():
-    print("Hello from backend!")
+import uvicorn
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from backend.api.progress import router as progress_router
+from backend.api.projects import router as projects_router
 
+app = FastAPI(
+    title="RFP/RFI Assistant API",
+    description="Backend API for managing bid proposals, document ingestion, and compliance reviews",
+    version="1.0.0"
+)
+
+# Cấu hình CORS để frontend React SPA kết nối mượt mà
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Nhúng các router API
+app.include_router(progress_router)
+app.include_router(projects_router)
+
+@app.get("/health")
+def health_check():
+    return {"status": "healthy"}
 
 if __name__ == "__main__":
-    main()
+    uvicorn.run("backend.main:app", host="0.0.0.0", port=8000, reload=True)

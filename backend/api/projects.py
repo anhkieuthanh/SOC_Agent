@@ -1,0 +1,347 @@
+import os
+import io
+import re
+import uuid
+from datetime import datetime
+from typing import List, Optional
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, update, delete
+from pydantic import BaseModel
+
+from backend.database.config import get_db, SyncSessionLocal
+from backend.database.models import Project, ProjectRequirement, RequirementHistory
+from backend.storage.minio_client import MinIOStorage
+from backend.services.validation import validate_rfp_file, ValidationError
+from backend.services.overwriter import InPlaceOverwriter
+
+router = APIRouter()
+
+# --- Pydantic Schema Definitions ---
+class ProjectResponse(BaseModel):
+    id: uuid.UUID
+    name: str
+    customer_name: str
+    status: str
+    created_at: datetime
+    elapsed_time_seconds: Optional[int] = None
+    api_cost: float
+    rfp_file_minio_path: Optional[str] = None
+    result_file_minio_path: Optional[str] = None
+    zip_file_minio_path: Optional[str] = None
+    total_rows: int
+    processed_rows: int
+
+    class Config:
+        from_attributes = True
+
+class RequirementResponse(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    requirement_text: str
+    compliance_status: Optional[str] = None
+    response_text: Optional[str] = None
+    current_version: int
+    row_index: int
+    sheet_name: Optional[str] = None
+    table_index: Optional[int] = None
+
+    class Config:
+        from_attributes = True
+
+class ChatRequest(BaseModel):
+    message: str
+
+class ChatResponse(BaseModel):
+    success: bool
+    message: str
+
+# --- Endpoints ---
+
+@router.get("/api/projects", response_model=List[ProjectResponse])
+async def get_projects(db: AsyncSession = Depends(get_db)):
+    """Lấy danh sách dự án sắp xếp theo thời gian tạo mới nhất."""
+    result = await db.execute(select(Project).order_by(Project.created_at.desc()))
+    projects = result.scalars().all()
+    return projects
+
+@router.get("/api/projects/{project_id}", response_model=ProjectResponse)
+async def get_project(project_id: str, db: AsyncSession = Depends(get_db)):
+    """Lấy thông tin chi tiết một dự án."""
+    try:
+        proj_uuid = uuid.UUID(project_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid project UUID format")
+
+    result = await db.execute(select(Project).filter(Project.id == proj_uuid))
+    project = result.scalars().first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return project
+
+@router.post("/api/projects", response_model=ProjectResponse)
+async def create_project(
+    name: str = Form(...),
+    customer_name: str = Form(...),
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db)
+):
+    """Tải lên tệp RFP, xác thực cấu trúc, tạo dự án và kích hoạt Celery Task xử lý bất đồng bộ."""
+    file_bytes = await file.read()
+    
+    # 1. Xác thực tệp tin đầu vào
+    try:
+        validate_rfp_file(file.filename, file_bytes)
+    except ValidationError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Internal validation error: {str(e)}")
+
+    # 2. Khởi tạo MinIO storage client
+    try:
+        storage = MinIOStorage(
+            endpoint_url=f"http://{os.getenv('MINIO_ENDPOINT', '127.0.0.1:9000')}",
+            access_key=os.getenv("MINIO_ACCESS_KEY", "minioadmin"),
+            secret_key=os.getenv("MINIO_SECRET_KEY", "minioadmin"),
+            secure=False
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to initialize storage: {str(e)}")
+
+    # 3. Tạo mới dự án lưu vào database
+    project = Project(
+        name=name,
+        customer_name=customer_name,
+        status="PROCESSING",
+        total_rows=0,
+        processed_rows=0
+    )
+    db.add(project)
+    await db.commit()
+    await db.refresh(project)
+
+    # 4. Tải tệp RFP lên MinIO
+    _, ext = os.path.splitext(file.filename)
+    object_key = f"{str(project.id)}{ext}"
+    try:
+        storage.upload_file("rfp-requests", object_key, file_bytes, file.content_type or "application/octet-stream")
+    except Exception as e:
+        # Rollback project if file upload fails
+        await db.delete(project)
+        await db.commit()
+        raise HTTPException(status_code=500, detail=f"Failed to upload RFP file: {str(e)}")
+
+    project.rfp_file_minio_path = f"rfp-requests/{object_key}"
+    await db.commit()
+    await db.refresh(project)
+
+    # 5. Đẩy task Celery chạy bất đồng bộ trích xuất RFP
+    try:
+        from backend.worker.tasks import process_rfp_task
+        process_rfp_task.delay(str(project.id))
+    except Exception as e:
+        # Nếu không có celery chạy, chúng ta vẫn trả về project nhưng thông báo log
+        print(f"Warning: Celery task could not be queued: {str(e)}")
+
+    return project
+
+@router.get("/api/projects/{project_id}/requirements", response_model=List[RequirementResponse])
+async def get_project_requirements(project_id: str, db: AsyncSession = Depends(get_db)):
+    """Lấy danh sách các yêu cầu kỹ thuật của dự án, sắp xếp theo row_index."""
+    try:
+        proj_uuid = uuid.UUID(project_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid project UUID format")
+
+    result = await db.execute(
+        select(ProjectRequirement)
+        .filter(ProjectRequirement.project_id == proj_uuid)
+        .order_by(ProjectRequirement.row_index.asc())
+    )
+    requirements = result.scalars().all()
+    return requirements
+
+@router.post("/api/requirements/{requirement_id}/approve", response_model=RequirementResponse)
+async def approve_requirement(requirement_id: str, db: AsyncSession = Depends(get_db)):
+    """Phê duyệt yêu cầu thầu (chuyển trạng thái dòng thành APPROVED)."""
+    try:
+        req_uuid = uuid.UUID(requirement_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid requirement UUID format")
+
+    result = await db.execute(select(ProjectRequirement).filter(ProjectRequirement.id == req_uuid))
+    req = result.scalars().first()
+    if not req:
+        raise HTTPException(status_code=404, detail="Requirement not found")
+
+    req.compliance_status = "APPROVED"
+    await db.commit()
+    await db.refresh(req)
+    return req
+
+@router.post("/api/requirements/{requirement_id}/reject", response_model=RequirementResponse)
+async def reject_requirement(requirement_id: str, db: AsyncSession = Depends(get_db)):
+    """Từ chối yêu cầu thầu (khôi phục trạng thái từ lịch sử phiên bản gần nhất)."""
+    try:
+        req_uuid = uuid.UUID(requirement_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid requirement UUID format")
+
+    # Lấy thông tin dòng yêu cầu
+    result = await db.execute(select(ProjectRequirement).filter(ProjectRequirement.id == req_uuid))
+    req = result.scalars().first()
+    if not req:
+        raise HTTPException(status_code=404, detail="Requirement not found")
+
+    # Lấy lịch sử gần nhất (theo version_number giảm dần)
+    history_result = await db.execute(
+        select(RequirementHistory)
+        .filter(RequirementHistory.requirement_id == req_uuid)
+        .order_by(RequirementHistory.version_number.desc())
+    )
+    last_history = history_result.scalars().first()
+
+    if last_history:
+        # Phục hồi dữ liệu từ bản ghi lịch sử
+        req.compliance_status = last_history.compliance_status
+        req.response_text = last_history.response_text
+        req.current_version = last_history.version_number
+        
+        # Xóa bản ghi lịch sử vừa khôi phục để tránh trùng lặp stack lịch sử
+        await db.delete(last_history)
+    else:
+        # Nếu chưa từng sửa đổi (không có lịch sử), reset về trạng thái ban đầu của version 1
+        req.compliance_status = None
+        req.response_text = None
+        req.current_version = 1
+
+    await db.commit()
+    await db.refresh(req)
+    return req
+
+@router.post("/api/projects/{project_id}/chat", response_model=ChatResponse)
+async def chat_interaction(project_id: str, payload: ChatRequest, db: AsyncSession = Depends(get_db)):
+    """Chatbot tương tác nhận lệnh sửa đổi dòng và cập nhật trạng thái dòng thành PENDING_REVIEW."""
+    try:
+        proj_uuid = uuid.UUID(project_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid project UUID format")
+
+    message = payload.message.strip()
+    
+    # Phân tích lệnh chat: ví dụ "Sửa dòng 1 thành NO - Không hỗ trợ SSO"
+    # Hoặc "Dòng số 5 thành MAYBE - Đang phát triển"
+    # Pattern: khớp "dòng X" hoặc "dòng số X" hoặc "row X" (không phân biệt chữ hoa thường)
+    match_row = re.search(r'(?:dòng số|dòng|row)\s*(\d+)', message, re.IGNORECASE)
+    
+    if not match_row:
+        return ChatResponse(
+            success=False,
+            message="Tôi không tìm thấy số dòng cụ thể cần sửa trong tin nhắn. Vui lòng thử lại với mẫu: 'Sửa dòng [số] thành [Compliance] - [Giải trình]'"
+        )
+        
+    row_index = int(match_row.group(1))
+
+    # Tìm requirement ứng với dự án và row_index
+    req_result = await db.execute(
+        select(ProjectRequirement)
+        .filter(ProjectRequirement.project_id == proj_uuid, ProjectRequirement.row_index == row_index)
+    )
+    req = req_result.scalars().first()
+    if not req:
+        return ChatResponse(
+            success=False,
+            message=f"Không tìm thấy dòng số {row_index} trong dự án này."
+        )
+
+    # Phân tích phần nội dung sau chữ "thành"
+    # Ví dụ: "thành NO - Không hỗ trợ" hoặc "thành YES"
+    match_content = re.split(r'\bthành\b', message, flags=re.IGNORECASE)
+    if len(match_content) < 2:
+        return ChatResponse(
+            success=False,
+            message=f"Vui lòng chỉ rõ nội dung sửa đổi sau từ khóa 'thành'. Ví dụ: 'Sửa dòng {row_index} thành YES - Mô tả'"
+        )
+
+    content_part = match_content[1].strip()
+    
+    # Tách compliance_status và response_text bằng dấu gạch ngang '-' hoặc dấu cách đầu tiên
+    status_candidate = ""
+    response_candidate = ""
+    
+    if '-' in content_part:
+        parts = content_part.split('-', 1)
+        status_candidate = parts[0].strip()
+        response_candidate = parts[1].strip()
+    else:
+        # Tách từ đầu tiên
+        parts = content_part.split(None, 1)
+        status_candidate = parts[0].strip()
+        if len(parts) > 1:
+            response_candidate = parts[1].strip()
+
+    # Chuẩn hóa Compliance Status (ví dụ YES, NO, MAYBE, APPROVED, PENDING_REVIEW, vv.)
+    status_candidate_upper = status_candidate.upper()
+    
+    # 1. Lưu trạng thái hiện tại vào lịch sử RequirementHistory
+    history = RequirementHistory(
+        requirement_id=req.id,
+        version_number=req.current_version,
+        compliance_status=req.compliance_status or "None",
+        response_text=req.response_text or "",
+        updated_by="User"
+    )
+    db.add(history)
+
+    # 2. Cập nhật dòng yêu cầu thầu sang trạng thái PENDING_REVIEW
+    req.compliance_status = "PENDING_REVIEW"
+    req.response_text = response_candidate if response_candidate else f"[{status_candidate_upper}] Đã cập nhật"
+    req.current_version += 1
+
+    await db.commit()
+    
+    # Broadcast cập nhật qua websocket ở đây nếu có hệ thống Pub/Sub, hoặc qua state polling
+    return ChatResponse(
+        success=True,
+        message=f"Đã cập nhật dòng số {row_index} sang trạng thái PENDING_REVIEW với câu trả lời mới."
+    )
+
+@router.post("/api/projects/{project_id}/finalize")
+async def finalize_project(project_id: str, db: AsyncSession = Depends(get_db)):
+    """Chốt kết quả dự án thầu, thực thi cơ chế ghi đè in-place và tạo tệp tin kết quả trên MinIO."""
+    try:
+        proj_uuid = uuid.UUID(project_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid project UUID format")
+
+    result = await db.execute(select(Project).filter(Project.id == proj_uuid))
+    project = result.scalars().first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    # Sử dụng SyncSessionLocal và InPlaceOverwriter đồng bộ
+    sync_db = SyncSessionLocal()
+    try:
+        storage = MinIOStorage(
+            endpoint_url=f"http://{os.getenv('MINIO_ENDPOINT', '127.0.0.1:9000')}",
+            access_key=os.getenv("MINIO_ACCESS_KEY", "minioadmin"),
+            secret_key=os.getenv("MINIO_SECRET_KEY", "minioadmin"),
+            secure=False
+        )
+        
+        overwriter = InPlaceOverwriter(db=sync_db, storage_client=storage)
+        overwriter.overwrite_project_file(str(project.id))
+        
+        # Reload thông tin project từ database async
+        await db.refresh(project)
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error running in-place overwriter: {str(e)}")
+    finally:
+        sync_db.close()
+
+    return {
+        "success": True,
+        "message": "Project finalized and result file generated successfully.",
+        "result_file_minio_path": project.result_file_minio_path
+    }
