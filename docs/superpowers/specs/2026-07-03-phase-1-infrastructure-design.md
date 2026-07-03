@@ -16,7 +16,7 @@ Hạ tầng tự host chạy hoàn toàn trên Docker bao gồm các container s
   - `POSTGRES_PASSWORD`: `${DB_PASSWORD}`
   - `POSTGRES_DB`: `${DB_NAME}`
 - **Volume**: `hindsight_pgdata:/var/lib/postgresql/data` (đảm bảo tính bền vững dữ liệu).
-- **Cổng kết nối (Ports)**: Ràng buộc vào `127.0.0.1` (`127.0.0.1:5432:5432`) để cho phép backend trên host kết nối nhưng không lộ ra mạng bên ngoài.
+- **Cổng kết nối (Ports)**: Ràng buộc vào `127.0.0.1` (`127.0.0.1:5433:5432`) để cho phép backend trên host kết nối nhưng không lộ ra mạng bên ngoài.
 - **Healthcheck**: Kiểm tra trạng thái sẵn sàng kết nối của cơ sở dữ liệu mỗi 5 giây.
 
 ### Dịch vụ 2: `redis-broker` (Hàng đợi tác vụ)
@@ -37,10 +37,10 @@ Hạ tầng tự host chạy hoàn toàn trên Docker bao gồm các container s
   - `127.0.0.1:9001:9001` (Giao diện Web console).
 
 ### Dịch vụ 4: `hindsight-server` (Máy chủ bộ nhớ dài hạn)
-- **Hình ảnh (Image)**: `vectorize/hindsight:0.8.4-slim`
+- **Hình ảnh (Image)**: `ghcr.io/vectorize-io/hindsight-api:latest-slim`
 - **Mục đích**: Cung cấp API server cho bộ nhớ dài hạn (Retain, Recall, Reflect).
 - **Phụ thuộc**: Chỉ khởi chạy sau khi `hindsight-db` đã ở trạng thái `healthy`.
-- **Cổng kết nối (Ports)**: `127.0.0.1:8000:8000`.
+- **Cổng kết nối (Ports)**: `127.0.0.1:8000:8888`.
 - **Biến môi trường**:
   - `HINDSIGHT_API_DATABASE_URL`: `postgresql://${DB_USER}:${DB_PASSWORD}@hindsight-db:5432/${DB_NAME}` (Kết nối nội bộ mạng Docker).
   - `HINDSIGHT_API_KEY`: `${HINDSIGHT_API_KEY}`
@@ -48,10 +48,10 @@ Hạ tầng tự host chạy hoàn toàn trên Docker bao gồm các container s
   - `HINDSIGHT_API_LLM_API_KEY`: Đọc từ tệp `.env`.
   - `HINDSIGHT_API_LLM_BASE_URL`: Đọc từ tệp `.env`.
   - `HINDSIGHT_API_LLM_MODEL`: Đọc từ tệp `.env`.
-  - `HINDSIGHT_API_EMBEDDING_PROVIDER`: `openai`.
-  - `HINDSIGHT_API_EMBEDDING_MODEL`: `text-embedding-3-small`.
+  - `HINDSIGHT_API_EMBEDDINGS_PROVIDER`: `openai`.
+  - `HINDSIGHT_API_EMBEDDINGS_OPENAI_MODEL`: `text-embedding-3-small`.
   - `HINDSIGHT_API_RERANKER_PROVIDER`: `cohere`.
-  - `HINDSIGHT_API_RERANK_API_KEY`: Đọc từ tệp `.env`.
+  - `HINDSIGHT_API_RERANKER_COHERE_API_KEY`: Đọc từ tệp `.env`.
 
 ### Dịch vụ 5: `celery-flower` (Giám sát hàng đợi)
 - **Hình ảnh (Image)**: `mher/flower`
@@ -68,7 +68,7 @@ Hạ tầng tự host chạy hoàn toàn trên Docker bao gồm các container s
 ### Thứ tự khởi động ứng dụng trên máy Host:
 Mặc dù FastAPI và Celery chạy ngoài Docker, chúng vẫn có sự phụ thuộc khởi động nghiêm ngặt vào hạ tầng. Lập trình viên / script chạy cần tuân thủ thứ tự:
 1. Khởi động các hạ tầng Docker: `docker compose up -d`.
-2. Kiểm tra DB sẵn sàng (`pg_isready` trên cổng `5432`) và Redis sẵn sàng.
+2. Kiểm tra DB sẵn sàng (`pg_isready` trên cổng `5433`) và Redis sẵn sàng.
 3. Khởi động FastAPI backend: `uv run uvicorn main:app`.
 4. Khởi động Celery Worker: `uv run celery -A tasks worker`.
 

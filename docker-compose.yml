@@ -9,7 +9,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       POSTGRES_DB: ${DB_NAME}
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - hindsight_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -38,10 +38,10 @@ services:
       - hindsight_miniodata:/data
 
   hindsight-server:
-    image: vectorize/hindsight:0.8.4-slim
+    image: ghcr.io/vectorize-io/hindsight-api:latest-slim
     container_name: hindsight-server
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:8000:8888"
     environment:
       - HINDSIGHT_API_DATABASE_URL=postgresql://${DB_USER}:${DB_PASSWORD}@hindsight-db:5432/${DB_NAME}
       - HINDSIGHT_API_KEY=${HINDSIGHT_API_KEY}
@@ -49,10 +49,10 @@ services:
       - HINDSIGHT_API_LLM_API_KEY=${HINDSIGHT_API_LLM_API_KEY}
       - HINDSIGHT_API_LLM_BASE_URL=${HINDSIGHT_API_LLM_BASE_URL}
       - HINDSIGHT_API_LLM_MODEL=${HINDSIGHT_API_LLM_MODEL}
-      - HINDSIGHT_API_EMBEDDING_PROVIDER=${HINDSIGHT_API_EMBEDDING_PROVIDER}
-      - HINDSIGHT_API_EMBEDDING_MODEL=${HINDSIGHT_API_EMBEDDING_MODEL}
+      - HINDSIGHT_API_EMBEDDINGS_PROVIDER=${HINDSIGHT_API_EMBEDDINGS_PROVIDER}
+      - HINDSIGHT_API_EMBEDDINGS_OPENAI_MODEL=${HINDSIGHT_API_EMBEDDINGS_OPENAI_MODEL}
       - HINDSIGHT_API_RERANKER_PROVIDER=${HINDSIGHT_API_RERANKER_PROVIDER}
-      - HINDSIGHT_API_RERANK_API_KEY=${HINDSIGHT_API_RERANK_API_KEY}
+      - HINDSIGHT_API_RERANKER_COHERE_API_KEY=${HINDSIGHT_API_RERANKER_COHERE_API_KEY}
     depends_on:
       hindsight-db:
         condition: service_healthy

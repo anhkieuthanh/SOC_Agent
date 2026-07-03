@@ -4,3 +4,8 @@ __pycache__/
 *.pyc
 .agents/
 .gemini/
+agent
+.superpowers
+.pytest_cache
+Init
+docs
