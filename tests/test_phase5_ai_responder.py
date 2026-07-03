@@ -1,0 +1,79 @@
+import pytest
+from unittest.mock import MagicMock, patch
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker, Session
+from backend.database.config import Base
+from backend.database.models import Project, ProjectRequirement, VendorDocument, RequirementReference
+from backend.services.ai_responder import AIResponder
+
+@pytest.fixture
+def db_session() -> Session:
+    """Tạo database SQLite chạy trong bộ nhớ riêng phục vụ unit test"""
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    SessionClass = sessionmaker(bind=engine)
+    session = SessionClass()
+    try:
+        yield session
+    finally:
+        session.close()
+
+def test_generate_compliance_response_with_citations(db_session: Session):
+    """Test dịch vụ AI responder: gọi Hindsight Recall, phân loại kết quả và ghi trích dẫn"""
+    # 1. Setup mock hindsight client
+    mock_hindsight = MagicMock()
+    mock_hindsight.base_url = "http://localhost:8000"
+    mock_hindsight.api_key = "mock_api_key"
+
+    # Tạo sẵn project mẫu để lấy project_id
+    project = Project(
+        name="Switch Ingestion Project",
+        customer_name="Customer Alpha"
+    )
+    db_session.add(project)
+    db_session.commit()
+
+    # Tạo sẵn tài liệu hãng trong DB
+    vendor_doc = VendorDocument(
+        vendor_name="Cisco",
+        document_name="Cisco_Spec_Switch.docx",
+        minio_path="vendor-docs/Cisco/12345.docx",
+        hindsight_doc_id="cisco_hindsight_doc_123",
+        file_hash="12345"
+    )
+    db_session.add(vendor_doc)
+    
+    req = ProjectRequirement(
+        project_id=project.id,
+        requirement_text="Thiết bị switch phải hỗ trợ PoE+ tối thiểu 30W mỗi port.",
+        row_index=1
+    )
+    db_session.add(req)
+    db_session.commit()
+
+    responder = AIResponder(db=db_session, hindsight_client=mock_hindsight)
+    
+    # Giả lập Hindsight trả về tài liệu khớp
+    mock_recall_results = {
+        "results": [
+            {
+                "text": "Cisco Catalyst 9300 supports PoE+ up to 30W on all ports.",
+                "document_id": "cisco_hindsight_doc_123",
+                "metadata": {"vendor_name": "Cisco"}
+            }
+        ]
+    }
+
+    # Vá (patch) hàm gọi Hindsight thực tế
+    with patch.object(responder, "_call_hindsight_recall", return_value=mock_recall_results):
+        responder.respond_to_requirement(str(req.id), vendor_name="Cisco")
+
+    # Kiểm chứng kết quả đáp ứng thầu
+    db_session.refresh(req)
+    assert req.compliance_status == "YES"
+    assert "Cisco Catalyst 9300 supports PoE+" in req.response_text
+    
+    # Kiểm tra trích dẫn nguồn được lưu
+    refs = db_session.query(RequirementReference).filter(RequirementReference.requirement_id == req.id).all()
+    assert len(refs) == 1
+    assert refs[0].vendor_document_id == vendor_doc.id
