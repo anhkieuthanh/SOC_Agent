@@ -51,15 +51,18 @@ def test_process_rfp_task_execution(mock_storage_class, db_session: Session):
     project_id_str = str(project_id)
 
     # 3. Thực thi task xử lý - Vá (patch) đối tượng SyncSessionLocal trực tiếp tại module tasks
-    with patch("backend.worker.tasks.SyncSessionLocal", return_value=db_session):
+    # và mock respond_to_requirement để tránh gọi Hindsight ngoài luồng
+    with patch("backend.worker.tasks.SyncSessionLocal", return_value=db_session), \
+         patch("backend.services.ai_responder.AIResponder.respond_to_requirement") as mock_respond:
         process_rfp_task(project_id_str)
+        assert mock_respond.call_count == 2
 
     # 4. Kiểm chứng DB bằng cách query lại từ đầu dùng biến cục bộ project_id
     updated_project = db_session.query(Project).filter(Project.id == project_id).first()
     assert updated_project is not None
     
-    # Project status phải chuyển thành COMPLETED
-    assert updated_project.status == "COMPLETED"
+    # Project status phải chuyển thành REVIEWING
+    assert updated_project.status == "REVIEWING"
     assert updated_project.total_rows == 2
     assert updated_project.processed_rows == 2
 

@@ -158,6 +158,13 @@ def process_rfp_task(project_id: str) -> None:
         project.total_rows = len(requirements_data)
         db.commit()
 
+        # Import AI Responder
+        from backend.services.ai_responder import AIResponder
+        from backend.services.hindsight_client import HindsightClient
+        
+        hindsight = HindsightClient()
+        responder = AIResponder(db=db, hindsight_client=hindsight)
+
         # 4. Lưu từng dòng vào CSDL kèm tọa độ và cập nhật tiến độ nguyên tử
         for idx, req_item in enumerate(requirements_data, start=1):
             requirement = ProjectRequirement(
@@ -173,13 +180,19 @@ def process_rfp_task(project_id: str) -> None:
             db.add(requirement)
             db.commit()
 
+            # Gọi AIResponder để điền đáp án thầu nháp và citations
+            try:
+                responder.respond_to_requirement(str(requirement.id), project.target_vendor or "generic")
+            except Exception as ai_err:
+                print(f"AI response generation failed for row {idx}: {str(ai_err)}")
+
             # Atomic Update
             db.query(Project).filter(Project.id == project.id).update(
                 {Project.processed_rows: Project.processed_rows + 1}
             )
             db.commit()
 
-        project.status = "COMPLETED"
+        project.status = "REVIEWING"
         db.commit()
 
     except Exception as e:
