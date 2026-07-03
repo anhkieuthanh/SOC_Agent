@@ -329,6 +329,27 @@ def ingest_vendor_document_task(document_id: str, vendor_name: str, document_nam
         bucket, key = minio_path.split("/", 1)
         file_bytes = storage.download_file(bucket, key)
 
+        # 1. Tính toán file_hash sớm
+        file_hash = hashlib.sha256(file_bytes).hexdigest()
+        doc.file_hash = file_hash
+        db.commit()
+
+        # 2. Kiểm tra trùng lặp tệp tin hoạt động khác đã COMPLETED
+        duplicate = db.query(VendorDocument).filter(
+            VendorDocument.file_hash == file_hash,
+            VendorDocument.ingestion_status == "COMPLETED",
+            VendorDocument.is_archived == False,
+            VendorDocument.id != doc.id
+        ).first()
+
+        if duplicate:
+            # Tái sử dụng kết quả, bỏ qua LlamaParse
+            doc.hindsight_doc_id = duplicate.hindsight_doc_id
+            doc.content_hash = duplicate.content_hash
+            doc.ingestion_status = "COMPLETED"
+            db.commit()
+            return
+
         # Pipeline nạp tài liệu: parsing + Hindsight indexing
         ingestor = VendorDocumentIngestor(db=db, storage_client=storage, hindsight_client=hindsight)
 
@@ -383,6 +404,7 @@ def ingest_vendor_document_task(document_id: str, vendor_name: str, document_nam
 
         # Cập nhật trạng thái → COMPLETED
         doc.hindsight_doc_id = hindsight_doc_id
+        doc.content_hash = hashlib.sha256(parsed_markdown.encode('utf-8')).hexdigest()
         doc.ingestion_status = "COMPLETED"
         doc.ingestion_error = None
         db.commit()
