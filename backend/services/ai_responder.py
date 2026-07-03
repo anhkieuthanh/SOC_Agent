@@ -1,5 +1,6 @@
 import json
 import uuid
+import re
 import urllib.request
 from urllib.error import HTTPError
 from sqlalchemy.orm import Session
@@ -26,17 +27,29 @@ class AIResponder:
         if not requirement:
             return
 
-        # 1. Gọi Hindsight Recall để lấy ngữ cảnh tri thức
-        try:
-            recall_data = self._call_hindsight_recall(requirement.requirement_text, vendor_name)
-        except Exception as e:
-            # Fallback nếu Hindsight Server lỗi/ngắt kết nối
-            requirement.compliance_status = "FAILED"
-            requirement.response_text = f"Lỗi hệ thống khi gọi Core AI: {str(e)}"
-            self.db.commit()
-            return
+        # 1. Gọi Hindsight Recall để lấy ngữ cảnh tri thức từ 3 nguồn
+        vendor_bank = get_bank_id_for_vendor(vendor_name)
+        
+        # Tạo slug cho customer name
+        cust_name = requirement.project.customer_name if requirement.project else "generic"
+        cust_slug = re.sub(r'[^a-zA-Z0-9_-]+', '-', cust_name.lower()).strip('-')
+        cust_bank = f"customer-{cust_slug}" if cust_slug else "customer-generic"
+        
+        exp_bank = "bank-experience"
+        
+        results = []
+        for b_id in [vendor_bank, cust_bank, exp_bank]:
+            try:
+                recall_data = self._call_hindsight_recall(requirement.requirement_text, b_id)
+                b_results = recall_data.get("results", [])
+                results.extend(b_results)
+            except Exception as e:
+                # Bỏ qua nếu bank 404 (chưa tồn tại)
+                if "404" in str(e) or "not found" in str(e).lower():
+                    continue
+                # Ghi nhận các lỗi kết nối/xác thực khác
+                print(f"Recall failed for bank {b_id}: {str(e)}")
 
-        results = recall_data.get("results", [])
         if not results:
             requirement.compliance_status = "NO_DATA"
             requirement.response_text = f"Không tìm thấy dữ liệu kỹ thuật của hãng {vendor_name} hỗ trợ yêu cầu này."
@@ -99,9 +112,8 @@ class AIResponder:
         
         self.db.commit()
 
-    def _call_hindsight_recall(self, query: str, vendor_name: str) -> dict:
+    def _call_hindsight_recall(self, query: str, bank_id: str) -> dict:
         """Thực hiện HTTP POST request gọi API Recall của Hindsight Server."""
-        bank_id = get_bank_id_for_vendor(vendor_name)
         url = f"{self.hindsight.base_url}/v1/default/banks/{bank_id}/memories/recall"
         headers = {
             "Authorization": f"Bearer {self.hindsight.api_key}",
