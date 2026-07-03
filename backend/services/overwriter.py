@@ -1,0 +1,121 @@
+import os
+import io
+import uuid
+from docx import Document
+from openpyxl import load_workbook
+from sqlalchemy.orm import Session
+from backend.database.models import Project, ProjectRequirement
+from backend.storage.minio_client import MinIOStorage
+
+class InPlaceOverwriter:
+    """Dịch vụ ghi đè in-place câu trả lời thầu vào tệp tin gốc để bảo toàn định dạng."""
+    
+    def __init__(self, db: Session, storage_client: MinIOStorage):
+        self.db = db
+        self.storage = storage_client
+
+    def overwrite_project_file(self, project_id: str) -> None:
+        """Tải tệp RFP gốc, ghi đè câu trả lời theo tọa độ lưu trữ, và tải kết quả lên MinIO."""
+        proj_uuid = uuid.UUID(project_id) if isinstance(project_id, str) else project_id
+        
+        project = self.db.query(Project).filter(Project.id == proj_uuid).first()
+        if not project or not project.rfp_file_minio_path:
+            return
+
+        # 1. Tải tệp RFP gốc từ MinIO
+        parts = project.rfp_file_minio_path.split("/", 1)
+        bucket = parts[0]
+        key = parts[1]
+        file_bytes = self.storage.download_file(bucket, key)
+
+        _, ext = os.path.splitext(project.rfp_file_minio_path)
+        ext = ext.lower()
+
+        # Lấy danh sách các yêu cầu thầu đã được trả lời
+        requirements = (
+            self.db.query(ProjectRequirement)
+            .filter(
+                ProjectRequirement.project_id == project.id,
+                ProjectRequirement.compliance_status.isnot(None)
+            )
+            .all()
+        )
+        if not requirements:
+            return
+
+        result_stream = io.BytesIO()
+
+        # 2. Xử lý ghi đè in-place tùy theo định dạng tệp tin
+        if ext == ".docx":
+            doc = Document(io.BytesIO(file_bytes))
+            for req in requirements:
+                meta = req.coordinate_metadata
+                if not meta:
+                    continue
+                
+                meta_type = meta.get("type")
+                
+                # Trường hợp yêu cầu thầu nằm trong bảng biểu
+                if meta_type == "table":
+                    t_idx = meta.get("table_index")
+                    r_idx = meta.get("row_index")
+                    status_col = meta.get("status_col")
+                    resp_col = meta.get("resp_col")
+                    
+                    if t_idx is not None and t_idx < len(doc.tables):
+                        table = doc.tables[t_idx]
+                        if r_idx is not None and r_idx < len(table.rows):
+                            row = table.rows[r_idx]
+                            # Ghi đè trạng thái đáp ứng
+                            if status_col is not None and 0 <= status_col < len(row.cells):
+                                row.cells[status_col].text = req.compliance_status
+                            # Ghi đè nội dung giải trình chi tiết
+                            if resp_col is not None and 0 <= resp_col < len(row.cells):
+                                row.cells[resp_col].text = req.response_text or ""
+                                
+                # Trường hợp yêu cầu thầu là đoạn văn bản tự do
+                elif meta_type == "paragraph":
+                    p_idx = meta.get("paragraph_index")
+                    if p_idx is not None and p_idx < len(doc.paragraphs):
+                        p = doc.paragraphs[p_idx]
+                        # Ghi bổ sung đáp án xuống ngay sau đoạn văn gốc
+                        p.text = p.text + f"\n[{req.compliance_status}] {req.response_text or ''}"
+
+            doc.save(result_stream)
+
+        elif ext in (".xlsx", ".xls"):
+            # Load workbook ở chế độ ghi (không đặt read_only=True)
+            wb = load_workbook(io.BytesIO(file_bytes))
+            for req in requirements:
+                meta = req.coordinate_metadata
+                if not meta:
+                    continue
+                
+                meta_type = meta.get("type")
+                if meta_type == "excel":
+                    s_name = meta.get("sheet_name")
+                    r_idx = meta.get("row_index")
+                    status_col = meta.get("status_col")
+                    resp_col = meta.get("resp_col")
+                    
+                    if s_name in wb.sheetnames:
+                        ws = wb[s_name]
+                        # Ghi đè trạng thái đáp ứng (openpyxl cell access là 1-based)
+                        if status_col is not None and status_col > 0:
+                            ws.cell(row=r_idx, column=status_col).value = req.compliance_status
+                        # Ghi đè nội dung giải trình chi tiết
+                        if resp_col is not None and resp_col > 0:
+                            ws.cell(row=r_idx, column=resp_col).value = req.response_text or ""
+
+            wb.save(result_stream)
+        else:
+            raise NotImplementedError(f"Extension {ext} is not supported for in-place overwrite.")
+
+        # 3. Tải tệp tin kết quả lên MinIO rfp-results bucket
+        result_bytes = result_stream.getvalue()
+        result_key = f"{str(project.id)}{ext}"
+        self.storage.upload_file("rfp-results", result_key, result_bytes, "application/octet-stream")
+
+        # 4. Ghi nhận đường dẫn file kết quả vào Database
+        project.result_file_minio_path = f"rfp-results/{result_key}"
+        self.db.commit()
