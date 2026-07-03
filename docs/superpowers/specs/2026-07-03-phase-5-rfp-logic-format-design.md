@@ -26,11 +26,12 @@ Tài liệu này đặc tả chi tiết giải thuật truy xuất bộ nhớ Hi
 
 ### A. Quy trình Recall & Rerank đa nguồn tích hợp sẵn:
 Khi xử lý một dòng yêu cầu kỹ thuật thô trong Celery Worker:
-1.  **Truy vấn đa nguồn**: Backend gửi câu truy vấn tới Hindsight API để gọi lệnh `Recall` tuần tự trên 2 nhóm Bank:
-    *   Bank hãng mục tiêu: `vendor-{slug}` (ví dụ: `vendor-vertiv`, `vendor-cisco`).
+1.  **Truy vấn đa nguồn**: Backend gửi câu truy vấn tới Hindsight API để gọi lệnh `Recall` tuần tự trên 3 nhóm Bank:
+    *   Bank hãng mục tiêu: `vendor-{ten-hang}` (ví dụ: `vendor-vertiv`, `vendor-cisco`).
+    *   Bank khách hàng mục tiêu: `customer-{ten-khach-hang}` (ví dụ: `customer-agribank`).
     *   Bank kinh nghiệm chung: `bank-experience`.
 2.  **Khả năng phục hồi (Resilience)**:
-    *   Nếu một trong hai bank chưa tồn tại (Hindsight trả về 404), hệ thống sẽ bắt ngoại lệ, bỏ qua bank đó và tiếp tục lấy dữ liệu từ bank còn lại.
+    *   Nếu bất kỳ bank nào trong 3 bank chưa tồn tại (Hindsight trả về 404 hoặc lỗi không tìm thấy bank), hệ thống sẽ bắt ngoại lệ, bỏ qua bank đó và tiếp tục lấy dữ liệu từ các bank còn lại.
 3.  **Cơ chế Rerank nội bộ**: Backend truyền tham số cấu hình rerank trong payload gọi API `/recall` của Hindsight. Hindsight Server tự động xếp hạng lại các đoạn văn bản thô, lọc ra 5 kết quả tốt nhất và trả về cho Backend.
 
 ### B. Cấu trúc Prompt và Định dạng Phản hồi (Structured Citation):
