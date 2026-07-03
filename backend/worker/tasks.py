@@ -326,21 +326,29 @@ def ingest_vendor_document_task(document_id: str, vendor_name: str, document_nam
         parsed_markdown = None
         key_manager = LlamaParseKeyManager(db)
         active_key = key_manager.get_active_key()
+        last_error = None
 
         if active_key:
             try:
                 parsed_markdown = ingestor._call_llamaparse_api(file_bytes, document_name, active_key)
             except Exception as e:
+                last_error = e
                 key_manager.report_error(active_key)
                 if "429" in str(e):
                     key_manager.mark_exhausted(active_key, reset_in_seconds=3600)
                 parsed_markdown = None
+        else:
+            if ext != ".docx":
+                raise RuntimeError("No active LlamaParse API key available to parse PDF.")
 
         if not parsed_markdown:
             if ext == ".docx":
                 parsed_markdown = parse_docx_locally(file_bytes)
             else:
-                parsed_markdown = f"# Tài liệu: {document_name}\n\n[Parser Fallback] Không thể phân tích nội dung tệp tin {ext}."
+                if last_error:
+                    raise RuntimeError(f"LlamaParse failed to parse {ext} document: {last_error}") from last_error
+                else:
+                    raise RuntimeError(f"Failed to parse {ext} document: LlamaParse keys are exhausted or unavailable.")
 
         # Lập chỉ mục Vector trên Hindsight
         file_hash = hashlib.sha256(file_bytes).hexdigest()

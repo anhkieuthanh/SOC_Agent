@@ -54,7 +54,7 @@ class HindsightClient:
         except Exception as e:
             print(f"Notice: Bank creation returned message (might already exist): {e}")
 
-        url = f"{self.base_url}/v1/default/banks/{bank_id}/retain"
+        url = f"{self.base_url}/v1/default/banks/{bank_id}/memories"
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json"
