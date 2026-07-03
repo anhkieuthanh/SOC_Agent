@@ -63,7 +63,10 @@ def process_rfp_task(project_id: str) -> None:
         bucket, key = project.rfp_file_minio_path.split("/", 1)
         file_bytes = storage.download_file(bucket, key)
 
-        # 3. Phân tách dòng yêu cầu thầu & Trích xuất tọa độ
+        # 3. Đọc cấu hình bản đồ cột (nếu có)
+        col_mapping = project.column_mapping or {}
+
+        # 4. Phân tách dòng yêu cầu thầu & Trích xuất tọa độ
         _, ext = os.path.splitext(project.rfp_file_minio_path)
         ext = ext.lower()
 
@@ -77,9 +80,23 @@ def process_rfp_task(project_id: str) -> None:
             for t_idx, table in enumerate(doc.tables):
                 if not table.rows:
                     continue
+
+                # Kiểm tra cấu hình skip và cột tùy biến
+                table_key = f"table_{t_idx}"
+                table_config = col_mapping.get(table_key, {})
+                if table_config.get("skip", False):
+                    continue
+
                 # Đọc hàng 0 làm tiêu đề cột
                 headers = [cell.text.strip() for cell in table.rows[0].cells]
-                req_col, status_col, resp_col = detect_columns(headers)
+
+                # Sử dụng cột từ cấu hình nếu có, nếu không fallback heuristics
+                if table_config and "req_col" in table_config:
+                    req_col = table_config["req_col"]
+                    status_col = table_config.get("status_col", -1)
+                    resp_col = table_config.get("resp_col", -1)
+                else:
+                    req_col, status_col, resp_col = detect_columns(headers)
                 
                 if req_col != -1 and req_col < len(headers):
                     for r_idx in range(1, len(table.rows)):
@@ -121,6 +138,12 @@ def process_rfp_task(project_id: str) -> None:
         elif ext in (".xlsx", ".xls"):
             wb = load_workbook(io.BytesIO(file_bytes), read_only=True)
             for sheet_name in wb.sheetnames:
+                # Kiểm tra cấu hình skip và cột tùy biến
+                sheet_key = f"sheet_{sheet_name}"
+                sheet_config = col_mapping.get(sheet_key, {})
+                if sheet_config.get("skip", False):
+                    continue
+
                 sheet = wb[sheet_name]
                 if sheet.max_row < 1:
                     continue
@@ -129,11 +152,21 @@ def process_rfp_task(project_id: str) -> None:
                 for col in range(1, sheet.max_column + 1):
                     val = sheet.cell(row=1, column=col).value
                     headers.append(str(val).strip() if val is not None else "")
-                
-                req_col, status_col, resp_col = detect_columns(headers)
-                req_col_1 = req_col + 1 if req_col != -1 else -1
-                status_col_1 = status_col + 1 if status_col != -1 else -1
-                resp_col_1 = resp_col + 1 if resp_col != -1 else -1
+
+                # Sử dụng cột từ cấu hình nếu có, nếu không fallback heuristics
+                if sheet_config and "req_col" in sheet_config:
+                    req_col = sheet_config["req_col"]
+                    status_col = sheet_config.get("status_col", -1)
+                    resp_col = sheet_config.get("resp_col", -1)
+                    # Cấu hình lưu chỉ số 0-based, openpyxl dùng 1-based
+                    req_col_1 = req_col + 1 if req_col != -1 else -1
+                    status_col_1 = status_col + 1 if status_col != -1 else -1
+                    resp_col_1 = resp_col + 1 if resp_col != -1 else -1
+                else:
+                    req_col, status_col, resp_col = detect_columns(headers)
+                    req_col_1 = req_col + 1 if req_col != -1 else -1
+                    status_col_1 = status_col + 1 if status_col != -1 else -1
+                    resp_col_1 = resp_col + 1 if resp_col != -1 else -1
                 
                 if req_col_1 != -1:
                     for r_idx in range(2, sheet.max_row + 1):
