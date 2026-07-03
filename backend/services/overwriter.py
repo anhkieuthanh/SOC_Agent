@@ -73,40 +73,17 @@ class InPlaceOverwriter:
                                     cell.text = text
                                     return
                                 p = cell.paragraphs[0]
-                                
-                                # Lưu style của run đầu tiên
-                                font_name = None
-                                font_size = None
-                                bold = None
-                                italic = None
-                                color_rgb = None
-                                
                                 if p.runs:
-                                    first_run = p.runs[0]
-                                    font_name = first_run.font.name
-                                    font_size = first_run.font.size
-                                    bold = first_run.bold
-                                    italic = first_run.italic
-                                    if first_run.font.color and first_run.font.color.rgb:
-                                        color_rgb = first_run.font.color.rgb
-                                
-                                # Xóa text và tạo run mới có style cũ
-                                p.text = ""
-                                new_run = p.add_run(text)
-                                
-                                if font_name:
-                                    new_run.font.name = font_name
-                                if font_size:
-                                    new_run.font.size = font_size
-                                if bold is not None:
-                                    new_run.bold = bold
-                                if italic is not None:
-                                    new_run.italic = italic
-                                if color_rgb:
-                                    new_run.font.color.rgb = color_rgb
+                                    # Ghi đè vào run đầu tiên để kế thừa style cũ
+                                    p.runs[0].text = text
+                                    # Xóa các runs khác ngoài run đầu tiên
+                                    for r in list(p.runs[1:]):
+                                        r._element.getparent().remove(r._element)
+                                else:
+                                    p.add_run(text)
                                     
                                 # Xóa các paragraphs thừa
-                                for extra_p in cell.paragraphs[1:]:
+                                for extra_p in list(cell.paragraphs[1:]):
                                     p_element = extra_p._p
                                     p_element.getparent().remove(p_element)
 
@@ -148,7 +125,7 @@ class InPlaceOverwriter:
                         # Hàm phụ để tìm ô gốc Top-Left của một dải ô gộp
                         def get_target_cell(row_idx, col_idx):
                             for merged_range in ws.merged_cells.ranges:
-                                if (row_idx, col_idx) in merged_range:
+                                if merged_range.min_row <= row_idx <= merged_range.max_row and merged_range.min_col <= col_idx <= merged_range.max_col:
                                     return ws.cell(row=merged_range.min_row, column=merged_range.min_col)
                             return ws.cell(row=row_idx, column=col_idx)
 
