@@ -20,6 +20,7 @@ class Project(Base):
     zip_file_minio_path = Column(String(512), nullable=True)
     total_rows = Column(Integer, default=0)
     processed_rows = Column(Integer, default=0)
+    target_vendor = Column(String(100), nullable=True)
 
     requirements = relationship("ProjectRequirement", back_populates="project", cascade="all, delete-orphan")
 
