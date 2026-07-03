@@ -66,12 +66,56 @@ class InPlaceOverwriter:
                         table = doc.tables[t_idx]
                         if r_idx is not None and r_idx < len(table.rows):
                             row = table.rows[r_idx]
+                            
+                            # Hàm phụ ghi đè giữ style cho cell Word
+                            def write_word_cell_preserving_style(cell, text):
+                                if not cell.paragraphs:
+                                    cell.text = text
+                                    return
+                                p = cell.paragraphs[0]
+                                
+                                # Lưu style của run đầu tiên
+                                font_name = None
+                                font_size = None
+                                bold = None
+                                italic = None
+                                color_rgb = None
+                                
+                                if p.runs:
+                                    first_run = p.runs[0]
+                                    font_name = first_run.font.name
+                                    font_size = first_run.font.size
+                                    bold = first_run.bold
+                                    italic = first_run.italic
+                                    if first_run.font.color and first_run.font.color.rgb:
+                                        color_rgb = first_run.font.color.rgb
+                                
+                                # Xóa text và tạo run mới có style cũ
+                                p.text = ""
+                                new_run = p.add_run(text)
+                                
+                                if font_name:
+                                    new_run.font.name = font_name
+                                if font_size:
+                                    new_run.font.size = font_size
+                                if bold is not None:
+                                    new_run.bold = bold
+                                if italic is not None:
+                                    new_run.italic = italic
+                                if color_rgb:
+                                    new_run.font.color.rgb = color_rgb
+                                    
+                                # Xóa các paragraphs thừa
+                                for extra_p in cell.paragraphs[1:]:
+                                    p_element = extra_p._p
+                                    p_element.getparent().remove(p_element)
+
                             # Ghi đè trạng thái đáp ứng
                             if status_col is not None and 0 <= status_col < len(row.cells):
-                                row.cells[status_col].text = req.compliance_status
+                                write_word_cell_preserving_style(row.cells[status_col], req.compliance_status)
                             # Ghi đè nội dung giải trình chi tiết
                             if resp_col is not None and 0 <= resp_col < len(row.cells):
-                                row.cells[resp_col].text = req.response_text or ""
+                                write_word_cell_preserving_style(row.cells[resp_col], req.response_text or "")
                                 
                 # Trường hợp yêu cầu thầu là đoạn văn bản tự do
                 elif meta_type == "paragraph":
@@ -100,12 +144,22 @@ class InPlaceOverwriter:
                     
                     if s_name in wb.sheetnames:
                         ws = wb[s_name]
+                        
+                        # Hàm phụ để tìm ô gốc Top-Left của một dải ô gộp
+                        def get_target_cell(row_idx, col_idx):
+                            for merged_range in ws.merged_cells.ranges:
+                                if (row_idx, col_idx) in merged_range:
+                                    return ws.cell(row=merged_range.min_row, column=merged_range.min_col)
+                            return ws.cell(row=row_idx, column=col_idx)
+
                         # Ghi đè trạng thái đáp ứng (openpyxl cell access là 1-based)
                         if status_col is not None and status_col > 0:
-                            ws.cell(row=r_idx, column=status_col).value = req.compliance_status
+                            cell = get_target_cell(r_idx, status_col)
+                            cell.value = req.compliance_status
                         # Ghi đè nội dung giải trình chi tiết
                         if resp_col is not None and resp_col > 0:
-                            ws.cell(row=r_idx, column=resp_col).value = req.response_text or ""
+                            cell = get_target_cell(r_idx, resp_col)
+                            cell.value = req.response_text or ""
 
             wb.save(result_stream)
         else:
