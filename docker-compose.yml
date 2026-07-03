@@ -1,0 +1,70 @@
+version: '3.8'
+
+services:
+  hindsight-db:
+    image: ankane/pgvector:v0.5.1
+    container_name: hindsight-postgres
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - hindsight_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis-broker:
+    image: redis:7-alpine
+    container_name: hindsight-redis
+    ports:
+      - "127.0.0.1:6379:6379"
+
+  minio-s3:
+    image: minio/minio
+    container_name: hindsight-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - hindsight_miniodata:/data
+
+  hindsight-server:
+    image: vectorize/hindsight:0.8.4-slim
+    container_name: hindsight-server
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      - HINDSIGHT_API_DATABASE_URL=postgresql://${DB_USER}:${DB_PASSWORD}@hindsight-db:5432/${DB_NAME}
+      - HINDSIGHT_API_KEY=${HINDSIGHT_API_KEY}
+      - HINDSIGHT_API_LLM_PROVIDER=${HINDSIGHT_API_LLM_PROVIDER}
+      - HINDSIGHT_API_LLM_API_KEY=${HINDSIGHT_API_LLM_API_KEY}
+      - HINDSIGHT_API_LLM_BASE_URL=${HINDSIGHT_API_LLM_BASE_URL}
+      - HINDSIGHT_API_LLM_MODEL=${HINDSIGHT_API_LLM_MODEL}
+      - HINDSIGHT_API_EMBEDDING_PROVIDER=${HINDSIGHT_API_EMBEDDING_PROVIDER}
+      - HINDSIGHT_API_EMBEDDING_MODEL=${HINDSIGHT_API_EMBEDDING_MODEL}
+      - HINDSIGHT_API_RERANKER_PROVIDER=${HINDSIGHT_API_RERANKER_PROVIDER}
+      - HINDSIGHT_API_RERANK_API_KEY=${HINDSIGHT_API_RERANK_API_KEY}
+    depends_on:
+      hindsight-db:
+        condition: service_healthy
+
+  celery-flower:
+    image: mher/flower
+    container_name: hindsight-flower
+    ports:
+      - "127.0.0.1:5555:5555"
+    environment:
+      - CELERY_BROKER_URL=redis://redis-broker:6379/0
+
+volumes:
+  hindsight_pgdata:
+  hindsight_miniodata:
