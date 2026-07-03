@@ -222,19 +222,18 @@ async def create_project(
     name: str = Form(...),
     customer_name: str = Form(...),
     target_vendor: str = Form(...),
-    file: UploadFile = File(...),
+    temp_file_path: str = Form(...),
+    column_mapping: str = Form("{}"),
     db: AsyncSession = Depends(get_db)
 ):
-    """Tải lên tệp RFP, xác thực cấu trúc, tạo dự án và kích hoạt Celery Task xử lý bất đồng bộ."""
-    file_bytes = await file.read()
-    
-    # 1. Xác thực tệp tin đầu vào
+    """Tạo dự án từ tệp tạm đã preview, lưu column_mapping và kích hoạt Celery Task."""
+    import json as json_module
+
+    # 1. Parse column_mapping JSON
     try:
-        validate_rfp_file(file.filename, file_bytes)
-    except ValidationError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Internal validation error: {str(e)}")
+        column_mapping_dict = json_module.loads(column_mapping)
+    except json_module.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Invalid column_mapping JSON")
 
     # 2. Khởi tạo MinIO storage client
     try:
@@ -247,11 +246,22 @@ async def create_project(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to initialize storage: {str(e)}")
 
-    # 3. Tạo mới dự án lưu vào database
+    # 3. Tải tệp từ đường dẫn tạm trên MinIO
+    if not temp_file_path or "/" not in temp_file_path:
+        raise HTTPException(status_code=400, detail="Invalid temp_file_path")
+
+    temp_bucket, temp_key = temp_file_path.split("/", 1)
+    try:
+        file_bytes = storage.download_file(temp_bucket, temp_key)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to download temp file: {str(e)}")
+
+    # 4. Tạo mới dự án lưu vào database
     project = Project(
         name=name,
         customer_name=customer_name,
         target_vendor=target_vendor,
+        column_mapping=column_mapping_dict,
         status="PROCESSING",
         total_rows=0,
         processed_rows=0
@@ -260,27 +270,32 @@ async def create_project(
     await db.commit()
     await db.refresh(project)
 
-    # 4. Tải tệp RFP lên MinIO
-    _, ext = os.path.splitext(file.filename)
+    # 5. Copy tệp sang đường dẫn chính thức trên MinIO
+    _, ext = os.path.splitext(temp_file_path)
     object_key = f"{str(project.id)}{ext}"
     try:
-        storage.upload_file("rfp-requests", object_key, file_bytes, file.content_type or "application/octet-stream")
+        storage.upload_file("rfp-requests", object_key, file_bytes, "application/octet-stream")
     except Exception as e:
-        # Rollback project if file upload fails
+        # Rollback project if file copy fails — KHÔNG xóa tệp tạm
         await db.delete(project)
         await db.commit()
-        raise HTTPException(status_code=500, detail=f"Failed to upload RFP file: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to copy RFP file: {str(e)}")
 
     project.rfp_file_minio_path = f"rfp-requests/{object_key}"
     await db.commit()
     await db.refresh(project)
 
-    # 5. Đẩy task Celery chạy bất đồng bộ trích xuất RFP
+    # 6. CHỈ xóa tệp tạm SAU KHI copy và commit DB thành công
+    try:
+        storage.delete_file(temp_bucket, temp_key)
+    except Exception:
+        pass  # Bỏ qua lỗi xóa tệp tạm
+
+    # 7. Đẩy task Celery chạy bất đồng bộ trích xuất RFP
     try:
         from backend.worker.tasks import process_rfp_task
         process_rfp_task.delay(str(project.id))
     except Exception as e:
-        # Nếu không có celery chạy, chúng ta vẫn trả về project nhưng thông báo log
         print(f"Warning: Celery task could not be queued: {str(e)}")
 
     return project
