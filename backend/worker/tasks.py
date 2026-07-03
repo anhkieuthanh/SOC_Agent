@@ -195,3 +195,86 @@ def process_rfp_task(project_id: str) -> None:
         raise e
     finally:
         db.close()
+
+
+@celery_app.task(name="backend.worker.tasks.reconcile_documents_task")
+def reconcile_documents_task() -> None:
+    """Hành động đối soát sâu chạy ngầm đối chiếu Hindsight và Postgres."""
+    from backend.database.models import VendorDocument
+    from backend.services.vendor_ingestor import VendorDocumentIngestor
+    from backend.services.hindsight_client import HindsightClient
+    from backend.services.audit_logger import log_audit_event_sync
+
+    db = SyncSessionLocal()
+    try:
+        # Lấy tài liệu đang hoạt động
+        documents = db.query(VendorDocument).filter(VendorDocument.is_archived == False).all()
+        
+        storage = MinIOStorage(
+            endpoint_url=f"http://{os.getenv('MINIO_ENDPOINT', '127.0.0.1:9000')}",
+            access_key=os.getenv("MINIO_ACCESS_KEY", "minioadmin"),
+            secret_key=os.getenv("MINIO_SECRET_KEY", "minioadmin"),
+            secure=False
+        )
+        hindsight = HindsightClient()
+        ingestor = VendorDocumentIngestor(db=db, storage_client=storage, hindsight_client=hindsight)
+        
+        for doc in documents:
+            try:
+                # Thử lấy tài liệu từ Hindsight để kiểm soát tồn tại
+                hindsight.get_document(doc.hindsight_doc_id)
+            except Exception as e:
+                if "404" in str(e):
+                    # KÍCH HOẠT TỰ CHỮA LÀNH (Self-Healing) do tài liệu biến mất khỏi Hindsight
+                    if doc.minio_path and "/" in doc.minio_path:
+                        bucket, key = doc.minio_path.split("/", 1)
+                        try:
+                            file_bytes = storage.download_file(bucket, key)
+                            
+                            # Tạm thời chuyển is_archived = True để ingest_document tạo record mới mà không bị chặn bởi trùng lặp
+                            doc.is_archived = True
+                            db.commit()
+                            
+                            new_doc_id = ingestor.ingest_document(
+                                vendor_name=doc.vendor_name,
+                                document_name=doc.document_name,
+                                file_data=file_bytes
+                            )
+                            
+                            # Cập nhật hindsight_doc_id mới cho bản ghi ban đầu
+                            new_doc_rec = db.query(VendorDocument).filter(VendorDocument.id == new_doc_id).first()
+                            if new_doc_rec:
+                                doc.hindsight_doc_id = new_doc_rec.hindsight_doc_id
+                                doc.is_archived = False
+                                
+                                # Xóa bản ghi phụ vừa tạo bởi ingestor để giữ nguyên ID gốc
+                                db.delete(new_doc_rec)
+                                db.commit()
+                                
+                            log_audit_event_sync(
+                                db,
+                                event_type="RECONCILIATION_HEALED",
+                                severity="WARNING",
+                                message=f"Self-healed missing Hindsight index for doc {doc.document_name}",
+                                details={"document_id": str(doc.id), "new_hindsight_doc_id": doc.hindsight_doc_id}
+                            )
+                        except Exception as heal_err:
+                            log_audit_event_sync(
+                                db,
+                                event_type="RECONCILIATION_FAILED",
+                                severity="ERROR",
+                                message=f"Failed to heal missing doc {doc.document_name}: {str(heal_err)}",
+                                details={"document_id": str(doc.id)}
+                            )
+                else:
+                    # Lỗi kết nối khác
+                    log_audit_event_sync(
+                        db,
+                        event_type="RECONCILIATION_ERROR",
+                        severity="ERROR",
+                        message=f"Connection error checking Hindsight doc {doc.document_name}: {str(e)}",
+                        details={"document_id": str(doc.id)}
+                    )
+    finally:
+        db.close()
+

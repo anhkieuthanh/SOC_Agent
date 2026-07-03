@@ -15,7 +15,6 @@ celery_app = Celery(
     include=["backend.worker.tasks"]
 )
 
-# Cấu hình tối ưu hóa hàng đợi
 celery_app.conf.update(
     task_serializer="json",
     result_serializer="json",
@@ -24,3 +23,13 @@ celery_app.conf.update(
     enable_utc=True,
     worker_prefetch_multiplier=1,  # Pre-fetch 1 task một lúc để tránh nghẽn khi chạy song song
 )
+
+from celery.schedules import crontab
+
+celery_app.conf.beat_schedule = {
+    "daily-document-reconciliation": {
+        "task": "backend.worker.tasks.reconcile_documents_task",
+        "schedule": crontab(hour=2, minute=0),
+    }
+}
+

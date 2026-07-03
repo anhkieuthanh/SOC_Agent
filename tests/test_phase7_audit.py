@@ -222,3 +222,77 @@ async def test_vendor_document_delete_flow(mock_hindsight, mock_storage, async_d
     mock_hs_instance.delete_document.assert_called_once_with("hs_doc_2")
 
 
+@pytest.mark.asyncio
+@patch("backend.worker.tasks.MinIOStorage")
+@patch("backend.services.hindsight_client.HindsightClient")
+@patch("backend.services.vendor_ingestor.VendorDocumentIngestor")
+async def test_reconciliation_self_healing(
+
+
+    mock_ingestor_class,
+    mock_hindsight_class,
+    mock_storage_class,
+    async_db_session: AsyncSession
+):
+    """Kiểm tra đối soát tự phục hồi (Self-Healing) khi mất vector trên Hindsight"""
+    from unittest.mock import MagicMock
+    from backend.database.models import VendorDocument
+
+    mock_hs = MagicMock()
+    mock_hindsight_class.return_value = mock_hs
+    
+    mock_st = MagicMock()
+    mock_storage_class.return_value = mock_st
+    mock_st.download_file.return_value = b"Fake Word Content Binary"
+    
+    mock_ing = MagicMock()
+    mock_ingestor_class.return_value = mock_ing
+    mock_ing.ingest_document.return_value = "new_hs_id"
+
+    # Tạo VendorDocument đang active trong DB
+    doc = VendorDocument(
+        vendor_name="Cisco",
+        document_name="cisco.docx",
+        minio_path="vendor-docs/Cisco/hash123.docx",
+        hindsight_doc_id="hs_doc_123",
+        file_hash="hash123",
+        is_archived=False
+    )
+    async_db_session.add(doc)
+    await async_db_session.commit()
+
+    # Giả lập Hindsight ném lỗi 404 (Không tồn tại tài liệu)
+    mock_hs.get_document.side_effect = RuntimeError("Hindsight get failed with status 404: Not Found")
+
+    # Chạy tiến trình đối soát (gọi đồng bộ)
+    from backend.worker.tasks import reconcile_documents_task
+    
+    # Mock db session maker bên trong task để dùng async_db_session (chuyển đổi sync)
+    with patch("backend.worker.tasks.SyncSessionLocal") as mock_session_maker:
+        # Nhúng sync session giả lập trả về danh sách tài liệu
+        mock_sync_session = MagicMock()
+        mock_session_maker.return_value = mock_sync_session
+        mock_sync_session.query().filter().all.return_value = [doc]
+        
+        # Thiết lập bản ghi nạp lại có ID mới
+        new_rec = MagicMock()
+        new_rec.hindsight_doc_id = "new_hs_id"
+        mock_sync_session.query().filter().first.return_value = new_rec
+        
+        reconcile_documents_task()
+
+        
+        # Kiểm chứng đã thực hiện nạp lại tài liệu
+        mock_st.download_file.assert_called_once_with("vendor-docs", "Cisco/hash123.docx")
+        mock_ing.ingest_document.assert_called_once_with(
+            vendor_name="Cisco",
+            document_name="cisco.docx",
+            file_data=b"Fake Word Content Binary"
+        )
+
+        
+        # Kiểm chứng đã cập nhật hindsight_doc_id mới vào database
+        assert doc.hindsight_doc_id == "new_hs_id"
+
+
+

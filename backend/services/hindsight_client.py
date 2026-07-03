@@ -82,3 +82,23 @@ class HindsightClient:
         except Exception as e:
             raise RuntimeError(f"Hindsight connection failed during delete: {e}") from e
 
+    def get_document(self, document_id: str) -> dict:
+        """Lấy thông tin chi tiết tài liệu từ Hindsight."""
+        url = f"{self.base_url}/v1/default/banks/default/documents/{document_id}"
+        headers = {
+            "Authorization": f"Bearer {self.api_key}"
+        }
+        req = urllib.request.Request(
+            url,
+            headers=headers,
+            method="GET"
+        )
+        try:
+            with urllib.request.urlopen(req) as response:
+                return json.loads(response.read().decode('utf-8'))
+        except HTTPError as e:
+            raise RuntimeError(f"Hindsight get failed with status {e.code}: {e.reason}") from e
+        except Exception as e:
+            raise RuntimeError(f"Hindsight connection failed during get: {e}") from e
+
+
