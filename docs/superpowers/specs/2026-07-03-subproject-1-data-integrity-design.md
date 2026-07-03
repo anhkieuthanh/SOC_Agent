@@ -26,7 +26,7 @@ Tài liệu này đặc tả thiết kế kỹ thuật cho Phân dự án 1 nh�
     1.  Tải bytes tệp tin từ MinIO.
     2.  Tính toán ngay lập tức: `current_file_hash = hashlib.sha256(file_bytes).hexdigest()`.
     3.  Cập nhật trường `file_hash` của bản ghi hiện tại thành `current_file_hash`.
-    4.  Truy vấn cơ sở dữ liệu tìm bản ghi hoạt động khác có cùng `file_hash` ở trạng thái `COMPLETED` (`is_archived == False`).
+    4.  Truy vấn cơ sở dữ liệu tìm bản ghi hoạt động khác có cùng `file_hash` ở trạng thái `COMPLETED` (`is_archived == False` và `id != current.id`).
     5.  Nếu tìm thấy bản ghi trùng lặp đã hoàn thành:
         *   Tái sử dụng: Gán `hindsight_doc_id` và `content_hash` từ bản ghi trùng lặp sang bản ghi hiện tại.
         *   Chuyển trạng thái bản ghi hiện tại thành `COMPLETED`.
