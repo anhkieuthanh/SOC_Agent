@@ -20,6 +20,7 @@ dependencies = [
     "tenacity==8.4.1",
     "greenlet>=3.0.3",
     "aiosqlite>=0.20.0",
+    "markitdown>=0.1.6",
 ]
 
 [dependency-groups]

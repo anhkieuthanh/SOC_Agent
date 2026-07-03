@@ -57,3 +57,26 @@ def parse_docx_locally(file_bytes: bytes) -> str:
             markdown_lines.append("")
 
     return "\n\n".join(markdown_lines)
+
+def parse_with_markitdown(file_bytes: bytes, file_ext: str) -> str:
+    """Sử dụng thư viện markitdown để parse tài liệu sang Markdown (hỗ trợ PDF, DOCX, XLSX, v.v.)."""
+    import tempfile
+    import os
+    from markitdown import MarkItDown
+
+    if not file_bytes:
+        return ""
+    
+    suffix = file_ext if file_ext.startswith(".") else f".{file_ext}"
+    
+    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as f:
+        f.write(file_bytes)
+        temp_path = f.name
+        
+    try:
+        md = MarkItDown()
+        result = md.convert(temp_path)
+        return result.text_content or ""
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)

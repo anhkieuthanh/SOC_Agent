@@ -288,7 +288,7 @@ def ingest_vendor_document_task(document_id: str, vendor_name: str, document_nam
     from backend.services.vendor_ingestor import VendorDocumentIngestor
     from backend.services.hindsight_client import HindsightClient
     from backend.services.key_manager import LlamaParseKeyManager
-    from backend.services.local_parser import parse_docx_locally
+    from backend.services.local_parser import parse_docx_locally, parse_with_markitdown
 
     db = SyncSessionLocal()
     try:
@@ -337,18 +337,28 @@ def ingest_vendor_document_task(document_id: str, vendor_name: str, document_nam
                 if "429" in str(e):
                     key_manager.mark_exhausted(active_key, reset_in_seconds=3600)
                 parsed_markdown = None
-        else:
-            if ext != ".docx":
-                raise RuntimeError("No active LlamaParse API key available to parse PDF.")
 
         if not parsed_markdown:
+            # Fallback 1: Local Docx parser
             if ext == ".docx":
-                parsed_markdown = parse_docx_locally(file_bytes)
-            else:
+                try:
+                    parsed_markdown = parse_docx_locally(file_bytes)
+                except Exception as docx_err:
+                    print(f"Warning: Local docx conversion failed: {docx_err}")
+            
+            # Fallback 2: Sử dụng local markitdown
+            if not parsed_markdown:
+                try:
+                    parsed_markdown = parse_with_markitdown(file_bytes, ext)
+                except Exception as md_err:
+                    print(f"Warning: Local markitdown conversion failed: {md_err}")
+            
+            # Fallback cuối cùng: ném lỗi nếu không có dữ liệu
+            if not parsed_markdown:
                 if last_error:
-                    raise RuntimeError(f"LlamaParse failed to parse {ext} document: {last_error}") from last_error
+                    raise RuntimeError(f"LlamaParse failed and local markitdown failed: {last_error}") from last_error
                 else:
-                    raise RuntimeError(f"Failed to parse {ext} document: LlamaParse keys are exhausted or unavailable.")
+                    raise RuntimeError("Failed to parse document: LlamaParse keys are exhausted and local markitdown failed.")
 
         # Lập chỉ mục Vector trên Hindsight
         file_hash = hashlib.sha256(file_bytes).hexdigest()
