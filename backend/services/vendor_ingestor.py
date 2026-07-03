@@ -131,7 +131,7 @@ class VendorDocumentIngestor:
 
     def _call_llamaparse_api(self, file_data: bytes, filename: str, api_key: str) -> str:
         """Giao tiếp trực tiếp với LlamaParse REST API để trích xuất văn bản."""
-        upload_url = "https://api.llamaindex.ai/v1/parsing/upload"
+        upload_url = "https://api.cloud.llamaindex.ai/api/v1/parsing/upload"
         boundary = "----WebKitFormBoundaryLlamaParseIngest"
         
         # Tạo Multipart/form-data payload thủ công bằng urllib
@@ -166,7 +166,7 @@ class VendorDocumentIngestor:
                     raise RuntimeError("LlamaParse upload response missing job ID.")
                 
                 # Poll kết quả parse cho đến khi sẵn sàng hoặc hết thời gian chờ
-                result_url = f"https://api.llamaindex.ai/v1/parsing/job/{job_id}/result/markdown"
+                result_url = f"https://api.cloud.llamaindex.ai/api/v1/parsing/job/{job_id}/result/markdown"
                 result_req = urllib.request.Request(
                     result_url,
                     headers={"Authorization": f"Bearer {api_key}"}
