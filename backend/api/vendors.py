@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from backend.database.config import get_db
 from backend.database.models import VendorDocument, RequirementReference
 from backend.storage.minio_client import MinIOStorage
-from backend.services.hindsight_client import HindsightClient
+from backend.services.hindsight_client import HindsightClient, get_bank_id_for_vendor
 from backend.services.audit_logger import log_audit_event_async
 
 router = APIRouter()
@@ -86,11 +86,15 @@ async def create_vendor_folder(payload: CreateVendorFolderRequest, db: AsyncSess
     if existing.scalars().first() is not None:
         raise HTTPException(status_code=409, detail=f"Vendor folder '{vendor_name}' already exists")
 
+    # Tạo bank tương ứng trên Hindsight
+    try:
+        hindsight = HindsightClient()
+        bank_id = get_bank_id_for_vendor(vendor_name)
+        hindsight.create_bank(bank_id)
+    except Exception as e:
+        print(f"Warning: Failed to create bank in Hindsight: {e}")
+
     # Tạo một bản ghi placeholder (sẽ bị xóa khi có doc thật upload)
-    # Hoặc ta có thể trả về thành công ngay mà không tạo record placeholder
-    # Cách tiếp cận: trả về thành công, vendor folder "tồn tại" implicitly khi có docs
-    # Nhưng để hiện lên UI ngay, ta dùng 1 bảng riêng hoặc placeholder
-    # → Cách đơn giản: tạo VendorDocument placeholder với ingestion_status = 'FOLDER_PLACEHOLDER'
     placeholder = VendorDocument(
         vendor_name=vendor_name,
         document_name="__folder_placeholder__",
@@ -266,10 +270,10 @@ async def delete_vendor_document(document_id: str, db: AsyncSession = Depends(ge
             )
             hindsight = HindsightClient()
             
-            # 1. Xóa trên Hindsight (nếu đã nạp)
             if doc.hindsight_doc_id:
                 try:
-                    hindsight.delete_document(doc.hindsight_doc_id)
+                    bank_id = get_bank_id_for_vendor(doc.vendor_name)
+                    hindsight.delete_document(doc.hindsight_doc_id, bank_id)
                 except Exception:
                     pass  # Best-effort cleanup
             

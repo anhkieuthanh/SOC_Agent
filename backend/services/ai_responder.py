@@ -4,7 +4,7 @@ import urllib.request
 from urllib.error import HTTPError
 from sqlalchemy.orm import Session
 from backend.database.models import ProjectRequirement, VendorDocument, RequirementReference
-from backend.services.hindsight_client import HindsightClient
+from backend.services.hindsight_client import HindsightClient, get_bank_id_for_vendor
 
 class AIResponder:
     """Dịch vụ AI tổng hợp tri thức hãng, đưa ra trạng thái đáp ứng và trích dẫn nguồn."""
@@ -101,16 +101,16 @@ class AIResponder:
 
     def _call_hindsight_recall(self, query: str, vendor_name: str) -> dict:
         """Thực hiện HTTP POST request gọi API Recall của Hindsight Server."""
-        url = f"{self.hindsight.base_url}/v1/default/banks/default/memories/recall"
+        bank_id = get_bank_id_for_vendor(vendor_name)
+        url = f"{self.hindsight.base_url}/v1/default/banks/{bank_id}/memories/recall"
         headers = {
             "Authorization": f"Bearer {self.hindsight.api_key}",
             "Content-Type": "application/json"
         }
         
-        # Cấu hình payload truy vấn tìm kiếm nâng cao kèm tag lọc theo hãng
+        # Cấu hình payload truy vấn tìm kiếm nâng cao
         payload = {
             "query": query,
-            "tags": [vendor_name],
             "prefer_observations": True,
             "include": {
                 "chunks": {}  # Đảm bảo lấy được cả các text chunks gốc

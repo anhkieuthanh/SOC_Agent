@@ -202,7 +202,7 @@ def reconcile_documents_task() -> None:
     """Hành động đối soát sâu chạy ngầm đối chiếu Hindsight và Postgres."""
     from backend.database.models import VendorDocument
     from backend.services.vendor_ingestor import VendorDocumentIngestor
-    from backend.services.hindsight_client import HindsightClient
+    from backend.services.hindsight_client import HindsightClient, get_bank_id_for_vendor
     from backend.services.audit_logger import log_audit_event_sync
 
     db = SyncSessionLocal()
@@ -222,7 +222,8 @@ def reconcile_documents_task() -> None:
         for doc in documents:
             try:
                 # Thử lấy tài liệu từ Hindsight để kiểm soát tồn tại
-                hindsight.get_document(doc.hindsight_doc_id)
+                bank_id = get_bank_id_for_vendor(doc.vendor_name)
+                hindsight.get_document(doc.hindsight_doc_id, bank_id)
             except Exception as e:
                 if "404" in str(e):
                     # KÍCH HOẠT TỰ CHỮA LÀNH (Self-Healing) do tài liệu biến mất khỏi Hindsight
