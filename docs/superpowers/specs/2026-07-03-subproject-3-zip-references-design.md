@@ -20,6 +20,7 @@ Tài liệu này đặc tả thiết kế kỹ thuật cho Phân dự án 3, m�
 
 Luồng xử lý mới (mở rộng luồng hiện tại):
 
+0. **Guard**: Kiểm tra `project.status == "APPROVED"`. Nếu status là `PROCESSING`, `REVIEWING`, hoặc bất kỳ giá trị nào khác → trả HTTP 400 `"Project must be in APPROVED status before finalizing. Current status: {status}"`. Điều này đảm bảo luồng trạng thái đúng thứ tự: `PROCESSING → REVIEWING → APPROVED → COMPLETED`, không cho phép nhảy cóc.
 1. _(Đã có)_ Chạy `InPlaceOverwriter.overwrite_project_file()` — ghi đè file kết quả.
 2. **Mới**: Thu thập danh sách `vendor_document_id` duy nhất từ bảng `requirement_references` thông qua bảng `project_requirements` của dự án hiện tại.
 3. **Mới**: Với mỗi `vendor_document_id`, truy vấn bảng `vendor_documents` (bao gồm cả `is_archived = TRUE`) để lấy `minio_path` và `document_name`.
