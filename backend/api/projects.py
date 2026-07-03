@@ -345,3 +345,48 @@ async def finalize_project(project_id: str, db: AsyncSession = Depends(get_db)):
         "message": "Project finalized and result file generated successfully.",
         "result_file_minio_path": project.result_file_minio_path
     }
+
+class RollbackRequest(BaseModel):
+    version_number: int
+
+@router.post("/api/requirements/{requirement_id}/rollback", response_model=RequirementResponse)
+async def rollback_requirement(requirement_id: str, payload: RollbackRequest, db: AsyncSession = Depends(get_db)):
+    """Khôi phục phiên bản yêu cầu thầu theo quy tắc tuyến tính."""
+    try:
+        req_uuid = uuid.UUID(requirement_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid requirement UUID format")
+
+    result = await db.execute(select(ProjectRequirement).filter(ProjectRequirement.id == req_uuid))
+    req = result.scalars().first()
+    if not req:
+        raise HTTPException(status_code=404, detail="Requirement not found")
+
+    # Lấy lịch sử bản ghi tương ứng với version_number yêu cầu
+    history_result = await db.execute(
+        select(RequirementHistory)
+        .filter(RequirementHistory.requirement_id == req_uuid, RequirementHistory.version_number == payload.version_number)
+    )
+    target_history = history_result.scalars().first()
+    if not target_history:
+        raise HTTPException(status_code=404, detail=f"History version {payload.version_number} not found for this requirement")
+
+    # 1. Lưu bản ghi hiện tại vào lịch sử (tạo version_number cũ)
+    old_history = RequirementHistory(
+        requirement_id=req.id,
+        version_number=req.current_version,
+        compliance_status=req.compliance_status or "None",
+        response_text=req.response_text or "",
+        updated_by="User"
+    )
+    db.add(old_history)
+
+    # 2. Revert bản chính và tăng phiên bản tuyến tính
+    req.compliance_status = target_history.compliance_status
+    req.response_text = target_history.response_text
+    req.current_version += 1
+
+    await db.commit()
+    await db.refresh(req)
+    return req
+
