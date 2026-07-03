@@ -38,3 +38,12 @@ async def get_db():
             raise
         finally:
             await session.close()
+
+# Hỗ trợ biên dịch JSONB sang JSON trên SQLite phục vụ unit tests
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.dialects.postgresql import JSONB
+
+@compiles(JSONB, "sqlite")
+def compile_jsonb_sqlite(element, compiler, **kw):
+    return "JSON"
+
