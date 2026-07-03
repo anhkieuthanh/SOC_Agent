@@ -130,12 +130,16 @@ class VendorDocumentIngestor:
         return new_doc.id
 
     def _call_llamaparse_api(self, file_data: bytes, filename: str, api_key: str) -> str:
-        """Giao tiếp trực tiếp với LlamaParse REST API để trích xuất văn bản."""
-        upload_url = "https://api.cloud.llamaindex.ai/api/v1/parsing/upload"
+        """Giao tiếp với LlamaParse v2 REST API (cost_effective tier) để trích xuất văn bản."""
+        # Bước 1: Tải tệp lên files endpoint để lấy file_id
+        upload_url = "https://api.cloud.llamaindex.ai/api/v1/beta/files"
         boundary = "----WebKitFormBoundaryLlamaParseIngest"
         
-        # Tạo Multipart/form-data payload thủ công bằng urllib
         parts = [
+            f"--{boundary}".encode('utf-8'),
+            b'Content-Disposition: form-data; name="purpose"',
+            b"",
+            b"parse",
             f"--{boundary}".encode('utf-8'),
             f'Content-Disposition: form-data; name="file"; filename="{filename}"'.encode('utf-8'),
             b"Content-Type: application/octet-stream",
@@ -144,7 +148,6 @@ class VendorDocumentIngestor:
             f"--{boundary}--".encode('utf-8'),
             b""
         ]
-        
         body = b"\r\n".join(parts)
         headers = {
             "Authorization": f"Bearer {api_key}",
@@ -161,31 +164,66 @@ class VendorDocumentIngestor:
         try:
             with urllib.request.urlopen(req) as response:
                 res_data = json.loads(response.read().decode('utf-8'))
-                job_id = res_data.get("id")
-                if not job_id:
-                    raise RuntimeError("LlamaParse upload response missing job ID.")
+                file_id = res_data.get("id")
+                if not file_id:
+                    raise RuntimeError("LlamaParse upload response missing file ID.")
                 
-                # Poll kết quả parse cho đến khi sẵn sàng hoặc hết thời gian chờ
-                result_url = f"https://api.cloud.llamaindex.ai/api/v1/parsing/job/{job_id}/result/markdown"
-                result_req = urllib.request.Request(
-                    result_url,
-                    headers={"Authorization": f"Bearer {api_key}"}
-                )
-                
-                # Chờ tối đa 30 giây để hoàn tất phân tích cú pháp
-                for _ in range(30):
-                    try:
-                        with urllib.request.urlopen(result_req) as result_res:
-                            if result_res.status == 200:
-                                result_data = json.loads(result_res.read().decode('utf-8'))
-                                return result_data.get("markdown", "")
-                    except HTTPError as e:
-                        # 400 Bad Request thường nghĩa là job đang xử lý (chưa xong)
-                        if e.code != 400:
-                            raise
-                    time.sleep(1)
+            # Bước 2: Kích hoạt job phân tích cú pháp v2 (cost_effective tier)
+            parse_url = "https://api.cloud.llamaindex.ai/api/v2/parse"
+            parse_payload = {
+                "file_id": file_id,
+                "tier": "cost_effective",
+                "version": "latest"
+            }
+            parse_body = json.dumps(parse_payload).encode('utf-8')
+            parse_headers = {
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json"
+            }
+            
+            parse_req = urllib.request.Request(
+                parse_url,
+                data=parse_body,
+                headers=parse_headers,
+                method="POST"
+            )
+            
+            with urllib.request.urlopen(parse_req) as parse_response:
+                parse_data = json.loads(parse_response.read().decode('utf-8'))
+                job_id = parse_data.get("id") or parse_data.get("job_id")
+                if not job_id and "job" in parse_data:
+                    job_id = parse_data["job"].get("id")
                     
-                raise TimeoutError("LlamaParse job compilation timed out after 30s.")
+                if not job_id:
+                    raise RuntimeError("LlamaParse job creation response missing job ID.")
+                
+            # Bước 3: Poll kết quả v2 cho đến khi hoàn tất
+            result_url = f"https://api.cloud.llamaindex.ai/api/v2/parse/{job_id}?expand=markdown"
+            result_req = urllib.request.Request(
+                result_url,
+                headers={"Authorization": f"Bearer {api_key}"}
+            )
+            
+            for _ in range(30):
+                try:
+                    with urllib.request.urlopen(result_req) as result_res:
+                        if result_res.status == 200:
+                            result_data = json.loads(result_res.read().decode('utf-8'))
+                            status = result_data.get("job", {}).get("status")
+                            if status in ("COMPLETED", "SUCCESS"):
+                                markdown_data = result_data.get("markdown", {})
+                                pages = markdown_data.get("pages", []) if markdown_data else []
+                                return "\n\n".join(page.get("markdown", "") for page in pages)
+                            elif status in ("FAILED", "ERROR"):
+                                error_msg = result_data.get("job", {}).get("error_message") or "Unknown error"
+                                raise RuntimeError(f"LlamaParse job failed: {error_msg}")
+                except HTTPError as e:
+                    if e.code != 400:
+                        raise
+                time.sleep(1)
+                
+            raise TimeoutError("LlamaParse job compilation timed out after 30s.")
+            
         except HTTPError as e:
             error_details = e.read().decode('utf-8')
             raise RuntimeError(f"LlamaParse HTTP error {e.code}: {error_details}") from e
