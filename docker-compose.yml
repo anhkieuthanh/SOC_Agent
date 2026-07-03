@@ -38,10 +38,11 @@ services:
       - hindsight_miniodata:/data
 
   hindsight-server:
-    image: ghcr.io/vectorize-io/hindsight-api:latest-slim
+    image: ghcr.io/vectorize-io/hindsight:latest-slim
     container_name: hindsight-server
     ports:
       - "127.0.0.1:8888:8888"
+      - "127.0.0.1:9999:9999"
     environment:
       - HINDSIGHT_API_DATABASE_URL=postgresql://${DB_USER}:${DB_PASSWORD}@hindsight-db:5432/${DB_NAME}
       - HINDSIGHT_API_KEY=${HINDSIGHT_API_KEY}
