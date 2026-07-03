@@ -64,6 +64,7 @@ def test_ingestion_duplicate_check_and_parsing(db_session: Session):
     assert db_doc is not None
     assert db_doc.id == doc_id
     assert db_doc.hindsight_doc_id == "hindsight_doc_abc123"
+    assert db_doc.content_hash == hashlib.sha256(b"# Rendered markdown text content").hexdigest()
     assert db_doc.vendor_name == "Cisco"
     assert db_doc.minio_path == f"vendor-docs/Cisco/{file_hash}.docx"
 

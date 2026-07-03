@@ -114,6 +114,8 @@ class VendorDocumentIngestor:
             vendor_name=vendor_name
         )
 
+        content_hash = hashlib.sha256(parsed_markdown.encode('utf-8')).hexdigest()
+
         # 6. Ghi nhận cơ sở dữ liệu
         new_doc = VendorDocument(
             vendor_name=vendor_name,
@@ -121,6 +123,7 @@ class VendorDocumentIngestor:
             minio_path=f"vendor-docs/{object_key}",
             hindsight_doc_id=hindsight_doc_id,
             file_hash=file_hash,
+            content_hash=content_hash,
             is_archived=False
         )
         self.db.add(new_doc)
