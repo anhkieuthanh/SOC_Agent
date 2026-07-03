@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-07-03T06:13:00Z",
+  "title": "Design System: AI-BID Compliance Assistant",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Cybernetic Indigo",
+        "canonical": "#6366f1",
+        "tonalRamp": ["#0f172a", "#1e1b4b", "#312e81", "#3730a3", "#4338ca", "#4f46e5", "#6366f1", "#818cf8", "#a5b4fc", "#c7d2fe", "#e0e7ff"]
+      },
+      "neutral-bg": {
+        "role": "neutral",
+        "displayName": "Deep Obsidian Space",
+        "canonical": "#090d16",
+        "tonalRamp": ["#020617", "#090d16", "#0f172a", "#1e293b", "#334155", "#475569", "#64748b", "#94a3b8", "#cbd5e1", "#e2e8f0"]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Hero headers and large display metrics."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Standard prose and virtualized requirements list rows."
+      }
+    },
+    "shadows": [
+      {
+        "name": "active-glow",
+        "value": "0 0 12px rgba(99, 102, 241, 0.2)",
+        "purpose": "Responsive highlight on hover or active focus."
+      }
+    ],
+    "motion": [
+      {
+        "name": "transition-standard",
+        "value": "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)",
+        "purpose": "Standard timing for active glows and hover states."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary action trigger for core workspace tasks.",
+      "html": "<button class=\"ds-btn-primary\">Phê Duyệt Dòng</button>",
+      "css": ".ds-btn-primary { background: #6366f1; color: #f8fafc; padding: 10px 20px; border: none; border-radius: 8px; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 14px; font-weight: 500; cursor: pointer; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); } .ds-btn-primary:hover { background: #4f46e5; box-shadow: 0 0 12px rgba(99, 102, 241, 0.35); transform: translateY(-1px); }"
+    },
+    {
+      "name": "Workspace Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Standard panel container for holding controls and dashboard metrics.",
+      "html": "<div class=\"ds-card\"><h3 class=\"ds-card-title\">Tổng Quan Dự Án</h3><p class=\"ds-card-text\">Nội dung chi tiết chỉ số thầu.</p></div>",
+      "css": ".ds-card { background: rgba(17, 24, 39, 0.7); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 24px; font-family: 'Plus Jakarta Sans', sans-serif; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); } .ds-card:hover { border-color: rgba(99, 102, 241, 0.2); box-shadow: 0 0 12px rgba(99, 102, 241, 0.1); } .ds-card-title { font-family: 'Outfit', sans-serif; font-size: 18px; font-weight: 500; color: #f8fafc; margin-bottom: 8px; } .ds-card-text { font-size: 14px; color: #94a3b8; line-height: 1.6; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Kinetic Control Deck",
+    "overview": "The AI-BID workspace is designed like a high-performance control deck: compact, information-dense, responsive, and visually alive. The interface balances high-utility compliance review workflows with fluid animation feedback, ensuring the Bidding Engineer is always in control and aware of background operations.",
+    "keyCharacteristics": [
+      "High-density layouts optimized for quick visual scanning of requirement grids.",
+      "Active system status visibility (real-time progress, file parsing, and vector ingestion tickers).",
+      "Tactile hover responses with subtle, glowing borders and interactive card shifts."
+    ],
+    "rules": [
+      {
+        "name": "The Rare Glow Rule",
+        "body": "Cybernetic Indigo is a high-energy accent. It must be used on <=10% of any single viewport. Its impact lies in its constraint; overusing it dilutes its semantic priority.",
+        "section": "colors"
+      },
+      {
+        "name": "The Balanced Headers Rule",
+        "body": "All displaying h1, h2, and h3 header elements must include text-wrap: balance to prevent awkward, single-word line wraps.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat-At-Rest Rule",
+        "body": "All cards and table containers remain flat, without shadows or borders glows at rest. Active glows are reserved strictly as transient feedback on hover, drag, focus, or loading.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do expose all background processes (file uploading, vector indexing, Hindsight synchronization) in real-time using kinetic progress indicators.",
+      "Do use text-wrap: balance on headings to avoid orphans.",
+      "Do maintain a strict 4.5:1 text-to-background contrast ratio for all data rows."
+    ],
+    "donts": [
+      "Don't use side-stripe borders (border-left/right > 1px) on status cards or table rows. Use full borders or background opacity shifts.",
+      "Don't use text gradients (background-clip: text with a gradient color). Keep typography solid.",
+      "Don't use over-rounded corners (border-radius > 12px) for structural cards, workspace panels, or containers.",
+      "Don't hide background engine activity. Never leave the bidding engineer wondering if a task is running or completed."
+    ]
+  }
+}

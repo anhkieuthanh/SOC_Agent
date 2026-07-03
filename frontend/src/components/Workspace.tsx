@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ArrowLeft, Send, Check, X, Download, AlertCircle, RefreshCw, FileText, Bot, User, FileCheck2 } from 'lucide-react';
+import { ArrowLeft, Send, Check, X, Download, AlertCircle, RefreshCw, FileText, Bot, User, FileCheck2, Search, History } from 'lucide-react';
 import { List } from 'react-window';
 import './Workspace.css';
 
@@ -42,6 +42,9 @@ interface RequirementRowProps {
   requirements: Requirement[];
   onApprove: (id: string) => void;
   onReject: (id: string) => void;
+  selectedIds: Set<string>;
+  onToggleSelect: (id: string) => void;
+  onShowHistory: (req: Requirement) => void;
 }
 
 // Standalone virtualized Row component for react-window v2
@@ -50,7 +53,10 @@ const RequirementRow = ({
   style,
   requirements,
   onApprove,
-  onReject
+  onReject,
+  selectedIds,
+  onToggleSelect,
+  onShowHistory
 }: {
   index: number;
   style: React.CSSProperties;
@@ -59,12 +65,25 @@ const RequirementRow = ({
   if (!req) return null;
   const isPending = req.compliance_status === 'PENDING_REVIEW';
   const isApproved = req.compliance_status === 'APPROVED';
+  const isSelected = selectedIds.has(req.id);
 
   return (
     <div 
       style={style} 
-      className={`table-row-item ${isPending ? 'row-pending' : ''} ${isApproved ? 'row-approved' : ''}`}
+      className={`table-row-item ${isPending ? 'row-pending' : ''} ${isApproved ? 'row-approved' : ''} ${isSelected ? 'row-selected' : ''}`}
     >
+      <div className="col-select">
+        {isPending ? (
+          <input 
+            type="checkbox" 
+            checked={isSelected} 
+            onChange={() => onToggleSelect(req.id)}
+            className="row-checkbox"
+          />
+        ) : (
+          <div className="checkbox-placeholder" />
+        )}
+      </div>
       <div className="col-idx">{req.row_index}</div>
       <div className="col-text" title={req.requirement_text}>{req.requirement_text}</div>
       <div className="col-status">
@@ -78,24 +97,33 @@ const RequirementRow = ({
       </div>
       <div className="col-resp" title={req.response_text || ''}>{req.response_text || '—'}</div>
       <div className="col-actions">
-        {isPending && (
-          <div className="action-buttons">
-            <button 
-              className="action-btn approve" 
-              onClick={() => onApprove(req.id)}
-              title="Phê duyệt đáp án"
-            >
-              <Check size={14} />
-            </button>
-            <button 
-              className="action-btn reject" 
-              onClick={() => onReject(req.id)}
-              title="Từ chối, quay lại bản cũ"
-            >
-              <X size={14} />
-            </button>
-          </div>
-        )}
+        <div className="action-buttons">
+          {isPending && (
+            <>
+              <button 
+                className="action-btn approve" 
+                onClick={() => onApprove(req.id)}
+                title="Phê duyệt đáp án"
+              >
+                <Check size={14} />
+              </button>
+              <button 
+                className="action-btn reject" 
+                onClick={() => onReject(req.id)}
+                title="Từ chối, quay lại bản cũ"
+              >
+                <X size={14} />
+              </button>
+            </>
+          )}
+          <button 
+            className="action-btn history" 
+            onClick={() => onShowHistory(req)}
+            title="Lịch sử phiên bản"
+          >
+            <History size={14} />
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -125,6 +153,21 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
   // Finalization states
   const [finalizing, setFinalizing] = useState(false);
   const [finalizeSuccess, setFinalizeSuccess] = useState(false);
+
+  // Search & Filters states
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterStatus, setFilterStatus] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'>('ALL');
+
+  // Bulk actions states
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
+  // History modal states
+  const [showHistoryReq, setShowHistoryReq] = useState<Requirement | null>(null);
+  const [historyLogs, setHistoryLogs] = useState<any[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+
+  // Safety confirm modal state
+  const [showFinalizeModal, setShowFinalizeModal] = useState(false);
 
   const socketRef = useRef<WebSocket | null>(null);
   const pollingIntervalRef = useRef<number | null>(null);
@@ -253,6 +296,130 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chatMessages]);
+
+  // Filter requirements based on search and status tabs
+  const filteredRequirements = requirements.filter((req) => {
+    const matchesSearch =
+      req.requirement_text.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (req.response_text || '').toLowerCase().includes(searchQuery.toLowerCase());
+
+    const matchesStatus =
+      filterStatus === 'ALL' ||
+      (filterStatus === 'PENDING' && req.compliance_status === 'PENDING_REVIEW') ||
+      (filterStatus === 'APPROVED' && (req.compliance_status === 'APPROVED' || req.compliance_status === 'YES')) ||
+      (filterStatus === 'REJECTED' && (req.compliance_status === 'REJECTED' || req.compliance_status === 'NO'));
+
+    return matchesSearch && matchesStatus;
+  });
+
+  const handleToggleSelect = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const handleToggleSelectAll = (filteredReqs: Requirement[]) => {
+    const pendingFiltered = filteredReqs.filter(r => r.compliance_status === 'PENDING_REVIEW');
+    const allSelected = pendingFiltered.every(r => selectedIds.has(r.id));
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      pendingFiltered.forEach(r => {
+        if (allSelected) {
+          next.delete(r.id);
+        } else {
+          next.add(r.id);
+        }
+      });
+      return next;
+    });
+  };
+
+  const handleBulkApprove = async () => {
+    if (selectedIds.size === 0) return;
+    const ids = Array.from(selectedIds);
+    setLoading(true);
+    try {
+      await Promise.all(
+        ids.map(id =>
+          fetch(`http://localhost:8000/api/requirements/${id}/approve`, { method: 'POST' })
+        )
+      );
+      const reqRes = await fetch(`http://localhost:8000/api/projects/${projectId}/requirements`);
+      if (reqRes.ok) {
+        const reqData = await reqRes.json();
+        setRequirements(reqData);
+      }
+      setSelectedIds(new Set());
+    } catch (err: any) {
+      alert('Có lỗi xảy ra khi phê duyệt hàng loạt: ' + err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleBulkReject = async () => {
+    if (selectedIds.size === 0) return;
+    const ids = Array.from(selectedIds);
+    setLoading(true);
+    try {
+      await Promise.all(
+        ids.map(id =>
+          fetch(`http://localhost:8000/api/requirements/${id}/reject`, { method: 'POST' })
+        )
+      );
+      const reqRes = await fetch(`http://localhost:8000/api/projects/${projectId}/requirements`);
+      if (reqRes.ok) {
+        const reqData = await reqRes.json();
+        setRequirements(reqData);
+      }
+      setSelectedIds(new Set());
+    } catch (err: any) {
+      alert('Có lỗi xảy ra khi từ chối hàng loạt: ' + err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleShowHistory = async (req: Requirement) => {
+    setShowHistoryReq(req);
+    setLoadingHistory(true);
+    setHistoryLogs([]);
+    try {
+      const response = await fetch(`http://localhost:8000/api/requirements/${req.id}/history`);
+      if (response.ok) {
+        const data = await response.json();
+        setHistoryLogs(data);
+      } else {
+        console.error('Failed to fetch history');
+      }
+    } catch (err) {
+      console.error('Error fetching history:', err);
+    } finally {
+      setLoadingHistory(false);
+    }
+  };
+
+  const handleRollback = async (reqId: string, version: number) => {
+    try {
+      const response = await fetch(`http://localhost:8000/api/requirements/${reqId}/rollback`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version_number: version })
+      });
+      if (!response.ok) throw new Error('Khôi phục thất bại.');
+      const updatedReq = await response.json();
+      setRequirements((prev) => prev.map((r) => r.id === reqId ? updatedReq : r));
+      setShowHistoryReq(null);
+    } catch (err: any) {
+      alert(err.message || 'Lỗi khi khôi phục');
+    }
+  };
 
   const handleApprove = async (reqId: string) => {
     try {
@@ -477,7 +644,54 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
             <h3>Bảng Yêu Cầu Kỹ Thuật (RFP Table)</h3>
           </div>
 
+          <div className="table-controls">
+            <div className="search-box">
+              <Search size={16} className="search-icon" />
+              <input 
+                type="text" 
+                placeholder="Tìm kiếm yêu cầu thầu..." 
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="search-input"
+              />
+            </div>
+            <div className="filter-tabs">
+              <button 
+                className={`filter-tab ${filterStatus === 'ALL' ? 'active' : ''}`}
+                onClick={() => setFilterStatus('ALL')}
+              >
+                Tất cả ({requirements.length})
+              </button>
+              <button 
+                className={`filter-tab ${filterStatus === 'PENDING' ? 'active' : ''}`}
+                onClick={() => setFilterStatus('PENDING')}
+              >
+                Chờ duyệt ({requirements.filter(r => r.compliance_status === 'PENDING_REVIEW').length})
+              </button>
+              <button 
+                className={`filter-tab ${filterStatus === 'APPROVED' ? 'active' : ''}`}
+                onClick={() => setFilterStatus('APPROVED')}
+              >
+                Đồng ý ({requirements.filter(r => r.compliance_status === 'APPROVED' || r.compliance_status === 'YES').length})
+              </button>
+              <button 
+                className={`filter-tab ${filterStatus === 'REJECTED' ? 'active' : ''}`}
+                onClick={() => setFilterStatus('REJECTED')}
+              >
+                Từ chối ({requirements.filter(r => r.compliance_status === 'REJECTED' || r.compliance_status === 'NO').length})
+              </button>
+            </div>
+          </div>
+
           <div className="table-header">
+            <div className="col-select">
+              <input 
+                type="checkbox" 
+                checked={filteredRequirements.length > 0 && filteredRequirements.filter(r => r.compliance_status === 'PENDING_REVIEW').length > 0 && filteredRequirements.filter(r => r.compliance_status === 'PENDING_REVIEW').every(r => selectedIds.has(r.id))}
+                onChange={() => handleToggleSelectAll(filteredRequirements)}
+                title="Chọn tất cả dòng chờ duyệt"
+              />
+            </div>
             <div className="col-idx">#</div>
             <div className="col-text">Nội Dung Yêu Cầu Kỹ Thuật</div>
             <div className="col-status">Trạng Thái</div>
@@ -491,13 +705,25 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
                 <RefreshCw size={32} className="spin text-muted" />
                 <p>Đang xử lý phân tách tệp RFP gốc. Vui lòng chờ trong giây lát...</p>
               </div>
+            ) : filteredRequirements.length === 0 ? (
+              <div className="empty-table-state">
+                <AlertCircle size={32} className="text-muted" />
+                <p>Không tìm thấy yêu cầu kỹ thuật phù hợp với bộ lọc.</p>
+              </div>
             ) : (
               <List
-                rowCount={requirements.length}
+                rowCount={filteredRequirements.length}
                 rowHeight={64}
                 rowComponent={RequirementRow as any}
-                rowProps={{ requirements, onApprove: handleApprove, onReject: handleReject } as any}
-                style={{ height: 550, width: '100%' }}
+                rowProps={{ 
+                  requirements: filteredRequirements, 
+                  onApprove: handleApprove, 
+                  onReject: handleReject,
+                  selectedIds,
+                  onToggleSelect: handleToggleSelect,
+                  onShowHistory: handleShowHistory
+                } as any}
+                style={{ height: 500, width: '100%' }}
               />
             )}
           </div>
@@ -518,7 +744,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
         <div className="footer-actions">
           <button 
             className="btn btn-secondary"
-            onClick={handleFinalize}
+            onClick={() => setShowFinalizeModal(true)}
             disabled={finalizing || project?.status !== 'COMPLETED'}
           >
             {finalizing ? (
@@ -545,6 +771,159 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
           )}
         </div>
       </div>
+
+      {/* Floating Bulk Action Bar */}
+      {selectedIds.size > 0 && (
+        <div className="floating-bulk-bar glass-card">
+          <div className="bulk-info">
+            <span>Đang chọn <strong>{selectedIds.size}</strong> dòng thầu chờ duyệt</span>
+          </div>
+          <div className="bulk-actions">
+            <button className="btn btn-primary bulk-btn approve" onClick={handleBulkApprove}>
+              <Check size={16} /> Phê duyệt ({selectedIds.size})
+            </button>
+            <button className="btn btn-danger bulk-btn reject" onClick={handleBulkReject}>
+              <X size={16} /> Từ chối ({selectedIds.size})
+            </button>
+            <button className="btn btn-secondary bulk-btn" onClick={() => setSelectedIds(new Set())}>
+              Bỏ chọn
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Version History Modal */}
+      {showHistoryReq && (
+        <div className="modal-backdrop">
+          <div className="modal-container history-modal glass-card">
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <History size={18} style={{ color: 'var(--primary)' }} />
+                <h3>Lịch Sử Phiên Bản: Dòng {showHistoryReq.row_index}</h3>
+              </div>
+              <button className="close-btn" onClick={() => setShowHistoryReq(null)}>
+                <X size={18} />
+              </button>
+            </div>
+            
+            <div className="modal-body">
+              <div className="requirement-context">
+                <strong>Yêu cầu thầu:</strong>
+                <p>{showHistoryReq.requirement_text}</p>
+              </div>
+
+              <div className="history-timeline">
+                <div className="timeline-item current">
+                  <div className="timeline-badge current">Hiện tại (V{showHistoryReq.current_version})</div>
+                  <div className="timeline-content">
+                    <span className={`badge ${
+                      showHistoryReq.compliance_status === 'YES' || showHistoryReq.compliance_status === 'APPROVED' ? 'badge-success' :
+                      showHistoryReq.compliance_status === 'NO' ? 'badge-danger' : 'badge-warning'
+                    }`}>
+                      {showHistoryReq.compliance_status || 'CHƯA TRẢ LỜI'}
+                    </span>
+                    <p className="response-preview">{showHistoryReq.response_text || '—'}</p>
+                  </div>
+                </div>
+
+                {loadingHistory ? (
+                  <div className="history-loading">
+                    <RefreshCw size={24} className="spin text-muted" />
+                    <p>Đang tải lịch sử phiên bản...</p>
+                  </div>
+                ) : historyLogs.length === 0 ? (
+                  <p className="no-history-text">Không có lịch sử chỉnh sửa trước đó cho yêu cầu này.</p>
+                ) : (
+                  historyLogs.map((log) => (
+                    <div key={log.id} className="timeline-item">
+                      <div className="timeline-badge">Phiên bản {log.version_number}</div>
+                      <div className="timeline-content">
+                        <div className="timeline-meta">
+                          <span className={`badge ${
+                            log.compliance_status === 'YES' || log.compliance_status === 'APPROVED' ? 'badge-success' :
+                            log.compliance_status === 'NO' ? 'badge-danger' : 'badge-warning'
+                          }`}>
+                            {log.compliance_status}
+                          </span>
+                          <span className="log-user">Cập nhật bởi: {log.updated_by}</span>
+                          <span className="log-time">{new Date(log.updated_at).toLocaleString('vi-VN')}</span>
+                        </div>
+                        <p className="response-preview">{log.response_text}</p>
+                        <button 
+                          className="btn btn-secondary rollback-btn"
+                          onClick={() => handleRollback(showHistoryReq.id, log.version_number)}
+                        >
+                          <RefreshCw size={12} /> Khôi phục về bản này
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Safety Finalize Modal */}
+      {showFinalizeModal && (
+        <div className="modal-backdrop">
+          <div className="modal-container finalize-modal glass-card">
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <AlertCircle size={18} className="text-warning" />
+                <h3>Xác Nhận Chốt Dự Án & Ghi Đè Kết Quả</h3>
+              </div>
+              <button className="close-btn" onClick={() => setShowFinalizeModal(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            
+            <div className="modal-body">
+              <div className="finalize-warning-content">
+                <p>Bạn đang thực hiện chốt dự án <strong>{project?.name}</strong>.</p>
+                
+                {requirements.filter(r => r.compliance_status === 'PENDING_REVIEW').length > 0 ? (
+                  <div className="warning-box danger">
+                    <AlertCircle size={20} />
+                    <div>
+                      <strong>Cảnh báo quan trọng:</strong>
+                      <p>Hệ thống phát hiện vẫn còn <strong>{requirements.filter(r => r.compliance_status === 'PENDING_REVIEW').length}</strong> yêu cầu kỹ thuật thầu đang ở trạng thái <strong>Chờ duyệt (PENDING_REVIEW)</strong>.</p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="warning-box success">
+                    <Check size={20} />
+                    <div>
+                      <strong>Tất cả đã sẵn sàng:</strong>
+                      <p>Tuyệt vời! Toàn bộ yêu cầu thầu kỹ thuật đã được xem xét và phê duyệt.</p>
+                    </div>
+                  </div>
+                )}
+
+                <p className="finalize-notice">
+                  Việc chốt dự án sẽ tiến hành biên soạn và ghi đè in-place toàn bộ các giải trình đáp ứng thầu của AI đã duyệt trực tiếp vào tệp RFP gốc lưu trong hệ thống MinIO. Hành động này không thể hoàn tác.
+                </p>
+              </div>
+            </div>
+
+            <div className="modal-footer">
+              <button className="btn btn-secondary" onClick={() => setShowFinalizeModal(false)}>
+                Hủy bỏ
+              </button>
+              <button 
+                className="btn btn-primary finalize-action-btn"
+                onClick={() => {
+                  setShowFinalizeModal(false);
+                  handleFinalize();
+                }}
+              >
+                Xác Nhận Chốt (Finalize)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

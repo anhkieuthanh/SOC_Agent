@@ -49,6 +49,18 @@ class RequirementResponse(BaseModel):
     class Config:
         from_attributes = True
 
+class RequirementHistoryResponse(BaseModel):
+    id: uuid.UUID
+    requirement_id: uuid.UUID
+    version_number: int
+    compliance_status: str
+    response_text: str
+    updated_at: datetime
+    updated_by: str
+
+    class Config:
+        from_attributes = True
+
 class ChatRequest(BaseModel):
     message: str
 
@@ -389,4 +401,20 @@ async def rollback_requirement(requirement_id: str, payload: RollbackRequest, db
     await db.commit()
     await db.refresh(req)
     return req
+
+@router.get("/api/requirements/{requirement_id}/history", response_model=List[RequirementHistoryResponse])
+async def get_requirement_history(requirement_id: str, db: AsyncSession = Depends(get_db)):
+    """Lấy danh sách lịch sử thay đổi của một yêu cầu thầu."""
+    try:
+        req_uuid = uuid.UUID(requirement_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid requirement UUID format")
+
+    result = await db.execute(
+        select(RequirementHistory)
+        .filter(RequirementHistory.requirement_id == req_uuid)
+        .order_by(RequirementHistory.version_number.desc())
+    )
+    return result.scalars().all()
+
 

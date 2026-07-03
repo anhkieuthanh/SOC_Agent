@@ -294,5 +294,73 @@ async def test_reconciliation_self_healing(
         # Kiểm chứng đã cập nhật hindsight_doc_id mới vào database
         assert doc.hindsight_doc_id == "new_hs_id"
 
+@pytest.mark.asyncio
+async def test_get_requirement_history(async_db_session: AsyncSession):
+    """Kiểm tra API lấy danh sách lịch sử phiên bản của một yêu cầu thầu"""
+    import uuid
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from backend.database.config import get_db
+    from backend.database.models import Project, ProjectRequirement, RequirementHistory
+
+    project = Project(name="Project History Test", customer_name="Customer History Test")
+    async_db_session.add(project)
+    await async_db_session.commit()
+
+    req_id = uuid.uuid4()
+    req = ProjectRequirement(
+        id=req_id,
+        project_id=project.id,
+        requirement_text="Yêu cầu cần kiểm tra lịch sử",
+        compliance_status="APPROVED",
+        response_text="Phản hồi hiện tại",
+        current_version=3,
+        row_index=1
+    )
+    async_db_session.add(req)
+
+    # Thêm lịch sử bản 1
+    history_v1 = RequirementHistory(
+        requirement_id=req_id,
+        version_number=1,
+        compliance_status="YES",
+        response_text="Phản hồi tốt bản 1",
+        updated_by="Engineer A"
+    )
+    # Thêm lịch sử bản 2
+    history_v2 = RequirementHistory(
+        requirement_id=req_id,
+        version_number=2,
+        compliance_status="NO",
+        response_text="Phản hồi tệ bản 2",
+        updated_by="Engineer B"
+    )
+    async_db_session.add_all([history_v1, history_v2])
+    await async_db_session.commit()
+
+    from backend.api.projects import router
+    app = FastAPI()
+    app.include_router(router)
+
+    async def override_get_db():
+        yield async_db_session
+    app.dependency_overrides[get_db] = override_get_db
+
+    client = TestClient(app)
+    response = client.get(f"/api/requirements/{str(req_id)}/history")
+    assert response.status_code == 200
+    history_list = response.json()
+    
+    assert len(history_list) == 2
+    # Phải sắp xếp giảm dần theo version_number (v2 trước, v1 sau)
+    assert history_list[0]["version_number"] == 2
+    assert history_list[0]["compliance_status"] == "NO"
+    assert history_list[0]["updated_by"] == "Engineer B"
+    
+    assert history_list[1]["version_number"] == 1
+    assert history_list[1]["compliance_status"] == "YES"
+    assert history_list[1]["updated_by"] == "Engineer A"
+
+
 
 
