@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Briefcase, FileCheck, RefreshCw, DollarSign, Clock, FileText, Upload, AlertCircle } from 'lucide-react';
+import { Plus, Briefcase, FileCheck, RefreshCw, DollarSign, Clock, FileText, Upload, AlertCircle, Settings, Key, Trash2 } from 'lucide-react';
 import { VendorPanel } from './VendorPanel';
 import './Dashboard.css';
 
@@ -34,6 +34,73 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  // Tab State: 'projects' or 'settings'
+  const [activeTab, setActiveTab] = useState<'projects' | 'settings'>('projects');
+
+  // LlamaParse Key settings states
+  const [keys, setKeys] = useState<any[]>([]);
+  const [newKey, setNewKey] = useState('');
+  const [addingKey, setAddingKey] = useState(false);
+  const [keysLoading, setKeysLoading] = useState(false);
+  const [keysError, setKeysError] = useState<string | null>(null);
+
+  const fetchKeys = async () => {
+    try {
+      setKeysLoading(true);
+      setKeysError(null);
+      const response = await fetch('http://localhost:8000/api/settings/llamaparse-keys');
+      if (!response.ok) throw new Error('Không thể tải danh sách API Key');
+      const data = await response.json();
+      setKeys(data);
+    } catch (err: any) {
+      setKeysError(err.message || 'Lỗi tải API Key');
+    } finally {
+      setKeysLoading(false);
+    }
+  };
+
+  const handleAddKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newKey.trim()) return;
+    setAddingKey(true);
+    try {
+      const response = await fetch('http://localhost:8000/api/settings/llamaparse-keys', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ api_key: newKey.trim() })
+      });
+      if (!response.ok) {
+        const err = await response.json();
+        throw new Error(err.detail || 'Thêm API Key thất bại');
+      }
+      setNewKey('');
+      await fetchKeys();
+    } catch (err: any) {
+      alert(err.message);
+    } finally {
+      setAddingKey(false);
+    }
+  };
+
+  const handleDeleteKey = async (id: string) => {
+    if (!confirm('Bạn có chắc chắn muốn xóa API Key này không?')) return;
+    try {
+      const response = await fetch(`http://localhost:8000/api/settings/llamaparse-keys/${id}`, {
+        method: 'DELETE'
+      });
+      if (!response.ok) throw new Error('Xóa API Key thất bại');
+      await fetchKeys();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'settings') {
+      fetchKeys();
+    }
+  }, [activeTab]);
 
   const fetchProjects = async () => {
     try {
@@ -122,142 +189,245 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
           <VendorPanel />
         </div>
 
-        {/* RIGHT COLUMN: KPIs + Project List (Luồng B entry) */}
+        {/* RIGHT COLUMN: KPIs + Project List or Key Settings (Luồng B entry) */}
         <div className="dashboard-right-panel">
-      {/* KPI Cards section */}
-      <div className="kpi-grid">
-        <div className="kpi-card glass-card">
-          <div className="kpi-icon-container primary">
-            <Briefcase size={22} />
+          {/* Tabs Switcher */}
+          <div className="dashboard-tabs">
+            <button 
+              className={`dashboard-tab ${activeTab === 'projects' ? 'active' : ''}`}
+              onClick={() => setActiveTab('projects')}
+            >
+              <Briefcase size={16} />
+              Dự Án Thầu
+            </button>
+            <button 
+              className={`dashboard-tab ${activeTab === 'settings' ? 'active' : ''}`}
+              onClick={() => setActiveTab('settings')}
+            >
+              <Settings size={16} />
+              Cấu Hình Keys
+            </button>
           </div>
-          <div className="kpi-content">
-            <span className="kpi-label">Tổng số dự án</span>
-            <span className="kpi-value">{totalProjects}</span>
-          </div>
-        </div>
 
-        <div className="kpi-card glass-card">
-          <div className="kpi-icon-container success">
-            <FileCheck size={22} />
-          </div>
-          <div className="kpi-content">
-            <span className="kpi-label">Hoàn thành</span>
-            <span className="kpi-value">{completedProjects}</span>
-          </div>
-        </div>
-
-        <div className="kpi-card glass-card">
-          <div className="kpi-icon-container warning">
-            <RefreshCw size={22} className={processingProjects > 0 ? "spin" : ""} />
-          </div>
-          <div className="kpi-content">
-            <span className="kpi-label">Đang xử lý</span>
-            <span className="kpi-value">{processingProjects}</span>
-          </div>
-        </div>
-
-        <div className="kpi-card glass-card">
-          <div className="kpi-icon-container info">
-            <DollarSign size={22} />
-          </div>
-          <div className="kpi-content">
-            <span className="kpi-label">Chi phí AI ước tính</span>
-            <span className="kpi-value">${totalCost.toFixed(4)}</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Main section list */}
-      <div className="section-header">
-        <div>
-          <h2 className="section-title">Danh Sách Dự Án Thầu (RFP)</h2>
-          <p className="section-subtitle">Xem tiến trình, duyệt câu trả lời và xuất kết quả in-place</p>
-        </div>
-        <button className="btn btn-primary" onClick={() => setModalOpen(true)}>
-          <Plus size={18} />
-          Tạo dự án mới
-        </button>
-      </div>
-
-      {error && (
-        <div className="error-alert">
-          <AlertCircle size={20} />
-          <span>{error}</span>
-          <button className="btn btn-secondary btn-icon" onClick={fetchProjects} style={{ marginLeft: 'auto' }}>
-            <RefreshCw size={14} />
-          </button>
-        </div>
-      )}
-
-      {loading && projects.length === 0 ? (
-        <div className="loading-state">
-          <RefreshCw size={40} className="spin text-muted" />
-          <p>Đang tải danh sách dự án...</p>
-        </div>
-      ) : projects.length === 0 ? (
-        <div className="empty-state glass-card">
-          <FileText size={48} className="text-muted" />
-          <h3>Chưa có dự án nào</h3>
-          <p>Tải lên file RFP đầu tiên để bắt đầu quá trình trích xuất câu hỏi và trả lời tự động bằng AI.</p>
-          <button className="btn btn-primary" onClick={() => setModalOpen(true)} style={{ marginTop: '16px' }}>
-            <Plus size={18} />
-            Tải lên dự án RFP
-          </button>
-        </div>
-      ) : (
-        <div className="project-grid">
-          {projects.map((project) => {
-            const progressPercent = project.total_rows > 0 
-              ? Math.round((project.processed_rows / project.total_rows) * 100)
-              : 0;
-
-            return (
-              <div 
-                key={project.id} 
-                className={`project-card glass-card ${project.status.toLowerCase()}`}
-                onClick={() => onSelectProject(project.id)}
-              >
-                <div className="project-card-header">
-                  <div>
-                    <h3 className="project-name">{project.name}</h3>
-                    <span className="project-client">Khách hàng: {project.customer_name}</span>
+          {activeTab === 'projects' ? (
+            <>
+              {/* KPI Cards section */}
+              <div className="kpi-grid">
+                <div className="kpi-card glass-card">
+                  <div className="kpi-icon-container primary">
+                    <Briefcase size={22} />
                   </div>
-                  <span className={`badge badge-${
-                    project.status === 'COMPLETED' ? 'success' : 
-                    project.status === 'PROCESSING' ? 'warning' : 'danger'
-                  }`}>
-                    {project.status}
-                  </span>
-                </div>
-
-                <div className="project-progress-section">
-                  <div className="progress-info">
-                    <span>Tiến độ phân tích RFP</span>
-                    <span className="progress-text">{project.processed_rows}/{project.total_rows} dòng ({progressPercent}%)</span>
-                  </div>
-                  <div className="progress-bar-container">
-                    <div 
-                      className={`progress-bar-fill ${project.status.toLowerCase()}`} 
-                      style={{ width: `${progressPercent}%` }}
-                    />
+                  <div className="kpi-content">
+                    <span className="kpi-label">Tổng số dự án</span>
+                    <span className="kpi-value">{totalProjects}</span>
                   </div>
                 </div>
 
-                <div className="project-card-footer">
-                  <div className="footer-item">
-                    <Clock size={14} />
-                    <span>{new Date(project.created_at).toLocaleDateString('vi-VN')}</span>
+                <div className="kpi-card glass-card">
+                  <div className="kpi-icon-container success">
+                    <FileCheck size={22} />
                   </div>
-                  <div className="footer-item">
-                    <DollarSign size={14} />
-                    <span>${project.api_cost.toFixed(4)}</span>
+                  <div className="kpi-content">
+                    <span className="kpi-label">Hoàn thành</span>
+                    <span className="kpi-value">{completedProjects}</span>
+                  </div>
+                </div>
+
+                <div className="kpi-card glass-card">
+                  <div className="kpi-icon-container warning">
+                    <RefreshCw size={22} className={processingProjects > 0 ? "spin" : ""} />
+                  </div>
+                  <div className="kpi-content">
+                    <span className="kpi-label">Đang xử lý</span>
+                    <span className="kpi-value">{processingProjects}</span>
+                  </div>
+                </div>
+
+                <div className="kpi-card glass-card">
+                  <div className="kpi-icon-container info">
+                    <DollarSign size={22} />
+                  </div>
+                  <div className="kpi-content">
+                    <span className="kpi-label">Chi phí AI ước tính</span>
+                    <span className="kpi-value">${totalCost.toFixed(4)}</span>
                   </div>
                 </div>
               </div>
-            );
-          })}
-        </div>
-      )}
+
+              {/* Main section list */}
+              <div className="section-header">
+                <div>
+                  <h2 className="section-title">Danh Sách Dự Án Thầu (RFP)</h2>
+                  <p className="section-subtitle">Xem tiến trình, duyệt câu trả lời và xuất kết quả in-place</p>
+                </div>
+                <button className="btn btn-primary" onClick={() => setModalOpen(true)}>
+                  <Plus size={18} />
+                  Tạo dự án mới
+                </button>
+              </div>
+
+              {error && (
+                <div className="error-alert">
+                  <AlertCircle size={20} />
+                  <span>{error}</span>
+                  <button className="btn btn-secondary btn-icon" onClick={fetchProjects} style={{ marginLeft: 'auto' }}>
+                    <RefreshCw size={14} />
+                  </button>
+                </div>
+              )}
+
+              {loading && projects.length === 0 ? (
+                <div className="loading-state">
+                  <RefreshCw size={40} className="spin text-muted" />
+                  <p>Đang tải danh sách dự án...</p>
+                </div>
+              ) : projects.length === 0 ? (
+                <div className="empty-state glass-card">
+                  <FileText size={48} className="text-muted" />
+                  <h3>Chưa có dự án nào</h3>
+                  <p>Tải lên file RFP đầu tiên để bắt đầu quá trình trích xuất câu hỏi và trả lời tự động bằng AI.</p>
+                  <button className="btn btn-primary" onClick={() => setModalOpen(true)} style={{ marginTop: '16px' }}>
+                    <Plus size={18} />
+                    Tải lên dự án RFP
+                  </button>
+                </div>
+              ) : (
+                <div className="project-grid">
+                  {projects.map((project) => {
+                    const progressPercent = project.total_rows > 0 
+                      ? Math.round((project.processed_rows / project.total_rows) * 100)
+                      : 0;
+
+                    return (
+                      <div 
+                        key={project.id} 
+                        className={`project-card glass-card ${project.status.toLowerCase()}`}
+                        onClick={() => onSelectProject(project.id)}
+                      >
+                        <div className="project-card-header">
+                          <div>
+                            <h3 className="project-name">{project.name}</h3>
+                            <span className="project-client">Khách hàng: {project.customer_name}</span>
+                          </div>
+                          <span className={`badge badge-${
+                            project.status === 'COMPLETED' ? 'success' : 
+                            project.status === 'PROCESSING' ? 'warning' : 'danger'
+                          }`}>
+                            {project.status}
+                          </span>
+                        </div>
+
+                        <div className="project-progress-section">
+                          <div className="progress-info">
+                            <span>Tiến độ phân tích RFP</span>
+                            <span className="progress-text">{project.processed_rows}/{project.total_rows} dòng ({progressPercent}%)</span>
+                          </div>
+                          <div className="progress-bar-container">
+                            <div 
+                              className={`progress-bar-fill ${project.status.toLowerCase()}`} 
+                              style={{ width: `${progressPercent}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="project-card-footer">
+                          <div className="footer-item">
+                            <Clock size={14} />
+                            <span>{new Date(project.created_at).toLocaleDateString('vi-VN')}</span>
+                          </div>
+                          <div className="footer-item">
+                            <DollarSign size={14} />
+                            <span>${project.api_cost.toFixed(4)}</span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="settings-panel glass-card">
+              <div className="settings-header">
+                <div className="settings-title-section">
+                  <Key size={20} className="settings-icon" />
+                  <h2 className="settings-title">Quản Lý LlamaParse API Keys</h2>
+                </div>
+                <p className="settings-subtitle">Thêm và xoay vòng nhiều khóa để tránh Rate Limit khi phân tích Spec Hãng</p>
+              </div>
+
+              {/* Form to add key */}
+              <form onSubmit={handleAddKey} className="settings-add-key-form">
+                <div className="form-group-row">
+                  <input
+                    type="password"
+                    className="form-input key-input-field"
+                    placeholder="Nhập LlamaParse API Key (ví dụ: llx-...)"
+                    value={newKey}
+                    onChange={(e) => setNewKey(e.target.value)}
+                    required
+                  />
+                  <button type="submit" className="btn btn-primary" disabled={addingKey || !newKey.trim()}>
+                    {addingKey ? <RefreshCw size={14} className="spin" /> : <Plus size={16} />}
+                    Thêm Khóa
+                  </button>
+                </div>
+              </form>
+
+              {keysError && (
+                <div className="error-alert">
+                  <AlertCircle size={18} />
+                  <span>{keysError}</span>
+                </div>
+              )}
+
+              {/* Keys list */}
+              {keysLoading && keys.length === 0 ? (
+                <div className="loading-state">
+                  <RefreshCw size={32} className="spin text-muted" />
+                  <p>Đang tải danh sách API Key...</p>
+                </div>
+              ) : keys.length === 0 ? (
+                <div className="settings-empty-state">
+                  <Key size={40} className="text-muted" />
+                  <h3>Chưa cấu hình API Key nào</h3>
+                  <p>Hệ thống yêu cầu ít nhất một LlamaParse API Key để có thể trích xuất spec hãng.</p>
+                </div>
+              ) : (
+                <div className="keys-list-container">
+                  <div className="keys-list-header">
+                    <div className="col-key-masked">API Key</div>
+                    <div className="col-key-status">Trạng Thế</div>
+                    <div className="col-key-errors">Số Lần Lỗi</div>
+                    <div className="col-key-actions">Thao Tác</div>
+                  </div>
+                  <div className="keys-list-body">
+                    {keys.map((keyItem) => (
+                      <div key={keyItem.id} className="key-list-row">
+                        <div className="col-key-masked font-mono">{keyItem.api_key_masked}</div>
+                        <div className="col-key-status">
+                          <span className={`badge badge-${keyItem.status.toLowerCase() === 'active' ? 'success' : 'warning'}`}>
+                            {keyItem.status}
+                          </span>
+                          {keyItem.rate_limit_reset_at && (
+                            <span className="reset-time-hint" title={new Date(keyItem.rate_limit_reset_at).toLocaleString()}>
+                              Reset: {new Date(keyItem.rate_limit_reset_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
+                            </span>
+                          )}
+                        </div>
+                        <div className="col-key-errors">{keyItem.error_count}</div>
+                        <div className="col-key-actions">
+                          <button type="button" className="icon-btn delete" onClick={() => handleDeleteKey(keyItem.id)} title="Xóa API Key">
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
       {/* Modal create project */}
       {modalOpen && (

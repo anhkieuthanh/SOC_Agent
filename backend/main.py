@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.api.progress import router as progress_router
 from backend.api.projects import router as projects_router
 from backend.api.vendors import router as vendors_router
+from backend.api.settings import router as settings_router
 
 app = FastAPI(
     title="RFP/RFI Assistant API",
@@ -31,6 +32,7 @@ app.add_middleware(
 app.include_router(progress_router)
 app.include_router(projects_router)
 app.include_router(vendors_router)
+app.include_router(settings_router)
 
 
 @app.get("/health")
