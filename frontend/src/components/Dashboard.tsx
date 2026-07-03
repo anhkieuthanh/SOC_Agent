@@ -1,0 +1,344 @@
+import React, { useState, useEffect } from 'react';
+import { Plus, Briefcase, FileCheck, RefreshCw, DollarSign, Clock, FileText, Upload, AlertCircle } from 'lucide-react';
+import './Dashboard.css';
+
+interface Project {
+  id: string;
+  name: string;
+  customer_name: string;
+  status: string;
+  created_at: string;
+  elapsed_time_seconds: number | null;
+  api_cost: number;
+  rfp_file_minio_path: string | null;
+  result_file_minio_path: string | null;
+  zip_file_minio_path: string | null;
+  total_rows: number;
+  processed_rows: number;
+}
+
+interface DashboardProps {
+  onSelectProject: (projectId: string) => void;
+}
+
+export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  
+  // Modal states
+  const [modalOpen, setModalOpen] = useState(false);
+  const [projectName, setProjectName] = useState('');
+  const [customerName, setCustomerName] = useState('');
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const fetchProjects = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const response = await fetch('http://localhost:8000/api/projects');
+      if (!response.ok) {
+        throw new Error('Failed to fetch projects');
+      }
+      const data = await response.json();
+      setProjects(data);
+    } catch (err: any) {
+      setError(err.message || 'An error occurred');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchProjects();
+    const interval = setInterval(fetchProjects, 10000); // Tự động làm mới mỗi 10 giây
+    return () => clearInterval(interval);
+  }, []);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files[0]) {
+      setSelectedFile(e.target.files[0]);
+    }
+  };
+
+  const handleCreateProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!projectName || !customerName || !selectedFile) {
+      setSubmitError('Vui lòng điền đầy đủ thông tin và chọn tệp RFP.');
+      return;
+    }
+
+    setSubmitting(true);
+    setSubmitError(null);
+
+    const formData = new FormData();
+    formData.append('name', projectName);
+    formData.append('customer_name', customerName);
+    formData.append('file', selectedFile);
+
+    try {
+      const response = await fetch('http://localhost:8000/api/projects', {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const errData = await response.json();
+        throw new Error(errData.detail || 'Không thể tạo dự án thầu.');
+      }
+
+      const newProject = await response.json();
+      setProjects((prev) => [newProject, ...prev]);
+      
+      // Reset form
+      setProjectName('');
+      setCustomerName('');
+      setSelectedFile(null);
+      setModalOpen(false);
+      
+      // Chuyển trực tiếp tới Workspace dự án mới
+      onSelectProject(newProject.id);
+    } catch (err: any) {
+      setSubmitError(err.message || 'Có lỗi xảy ra khi tải lên dự án.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Tính toán KPIs
+  const totalProjects = projects.length;
+  const completedProjects = projects.filter((p) => p.status === 'COMPLETED').length;
+  const processingProjects = projects.filter((p) => p.status === 'PROCESSING').length;
+  const totalCost = projects.reduce((sum, p) => sum + p.api_cost, 0);
+
+  return (
+    <div className="dashboard-container">
+      {/* KPI Cards section */}
+      <div className="kpi-grid">
+        <div className="kpi-card glass-card">
+          <div className="kpi-icon-container primary">
+            <Briefcase size={22} />
+          </div>
+          <div className="kpi-content">
+            <span className="kpi-label">Tổng số dự án</span>
+            <span className="kpi-value">{totalProjects}</span>
+          </div>
+        </div>
+
+        <div className="kpi-card glass-card">
+          <div className="kpi-icon-container success">
+            <FileCheck size={22} />
+          </div>
+          <div className="kpi-content">
+            <span className="kpi-label">Hoàn thành</span>
+            <span className="kpi-value">{completedProjects}</span>
+          </div>
+        </div>
+
+        <div className="kpi-card glass-card">
+          <div className="kpi-icon-container warning">
+            <RefreshCw size={22} className={processingProjects > 0 ? "spin" : ""} />
+          </div>
+          <div className="kpi-content">
+            <span className="kpi-label">Đang xử lý</span>
+            <span className="kpi-value">{processingProjects}</span>
+          </div>
+        </div>
+
+        <div className="kpi-card glass-card">
+          <div className="kpi-icon-container info">
+            <DollarSign size={22} />
+          </div>
+          <div className="kpi-content">
+            <span className="kpi-label">Chi phí AI ước tính</span>
+            <span className="kpi-value">${totalCost.toFixed(4)}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Main section list */}
+      <div className="section-header">
+        <div>
+          <h2 className="section-title">Danh Sách Dự Án Thầu (RFP)</h2>
+          <p className="section-subtitle">Xem tiến trình, duyệt câu trả lời và xuất kết quả in-place</p>
+        </div>
+        <button className="btn btn-primary" onClick={() => setModalOpen(true)}>
+          <Plus size={18} />
+          Tạo dự án mới
+        </button>
+      </div>
+
+      {error && (
+        <div className="error-alert">
+          <AlertCircle size={20} />
+          <span>{error}</span>
+          <button className="btn btn-secondary btn-icon" onClick={fetchProjects} style={{ marginLeft: 'auto' }}>
+            <RefreshCw size={14} />
+          </button>
+        </div>
+      )}
+
+      {loading && projects.length === 0 ? (
+        <div className="loading-state">
+          <RefreshCw size={40} className="spin text-muted" />
+          <p>Đang tải danh sách dự án...</p>
+        </div>
+      ) : projects.length === 0 ? (
+        <div className="empty-state glass-card">
+          <FileText size={48} className="text-muted" />
+          <h3>Chưa có dự án nào</h3>
+          <p>Tải lên file RFP đầu tiên để bắt đầu quá trình trích xuất câu hỏi và trả lời tự động bằng AI.</p>
+          <button className="btn btn-primary" onClick={() => setModalOpen(true)} style={{ marginTop: '16px' }}>
+            <Plus size={18} />
+            Tải lên dự án RFP
+          </button>
+        </div>
+      ) : (
+        <div className="project-grid">
+          {projects.map((project) => {
+            const progressPercent = project.total_rows > 0 
+              ? Math.round((project.processed_rows / project.total_rows) * 100)
+              : 0;
+
+            return (
+              <div 
+                key={project.id} 
+                className={`project-card glass-card ${project.status.toLowerCase()}`}
+                onClick={() => onSelectProject(project.id)}
+              >
+                <div className="project-card-header">
+                  <div>
+                    <h3 className="project-name">{project.name}</h3>
+                    <span className="project-client">Khách hàng: {project.customer_name}</span>
+                  </div>
+                  <span className={`badge badge-${
+                    project.status === 'COMPLETED' ? 'success' : 
+                    project.status === 'PROCESSING' ? 'warning' : 'danger'
+                  }`}>
+                    {project.status}
+                  </span>
+                </div>
+
+                <div className="project-progress-section">
+                  <div className="progress-info">
+                    <span>Tiến độ phân tích RFP</span>
+                    <span className="progress-text">{project.processed_rows}/{project.total_rows} dòng ({progressPercent}%)</span>
+                  </div>
+                  <div className="progress-bar-container">
+                    <div 
+                      className={`progress-bar-fill ${project.status.toLowerCase()}`} 
+                      style={{ width: `${progressPercent}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="project-card-footer">
+                  <div className="footer-item">
+                    <Clock size={14} />
+                    <span>{new Date(project.created_at).toLocaleDateString('vi-VN')}</span>
+                  </div>
+                  <div className="footer-item">
+                    <DollarSign size={14} />
+                    <span>${project.api_cost.toFixed(4)}</span>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Modal create project */}
+      {modalOpen && (
+        <div className="modal-backdrop">
+          <div className="modal-content glass-card animate-in">
+            <h2 className="modal-title">Khởi Tạo Dự Án Thầu Mới</h2>
+            <form onSubmit={handleCreateProject}>
+              <div className="form-group">
+                <label className="form-label">Tên dự án</label>
+                <input 
+                  type="text" 
+                  className="form-input" 
+                  placeholder="Ví dụ: Gói thầu mua sắm thiết bị Switch Core" 
+                  value={projectName}
+                  onChange={(e) => setProjectName(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Tên khách hàng / Đối tác</label>
+                <input 
+                  type="text" 
+                  className="form-input" 
+                  placeholder="Ví dụ: Ngân hàng Agribank" 
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Tài liệu thầu gốc (RFP DOCX/XLSX)</label>
+                <div className="file-upload-zone">
+                  <input 
+                    type="file" 
+                    id="rfp-file-input" 
+                    className="file-input-hidden" 
+                    accept=".docx,.xlsx,.xls"
+                    onChange={handleFileChange}
+                    required
+                  />
+                  <label htmlFor="rfp-file-input" className="file-upload-label">
+                    <Upload size={24} className="upload-icon" />
+                    {selectedFile ? (
+                      <span className="file-name-selected">{selectedFile.name}</span>
+                    ) : (
+                      <>
+                        <span className="upload-title">Chọn tệp tài liệu thầu</span>
+                        <span className="upload-subtitle">Hỗ trợ các định dạng .docx, .xlsx, .xls</span>
+                      </>
+                    )}
+                  </label>
+                </div>
+              </div>
+
+              {submitError && (
+                <div className="error-alert" style={{ marginBottom: '16px' }}>
+                  <AlertCircle size={18} />
+                  <span>{submitError}</span>
+                </div>
+              )}
+
+              <div className="modal-actions">
+                <button 
+                  type="button" 
+                  className="btn btn-secondary" 
+                  onClick={() => {
+                    setModalOpen(false);
+                    setSubmitError(null);
+                  }}
+                  disabled={submitting}
+                >
+                  Hủy bỏ
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={submitting}>
+                  {submitting ? (
+                    <>
+                      <RefreshCw size={16} className="spin" />
+                      Đang xử lý...
+                    </>
+                  ) : (
+                    'Khởi tạo và Phân tách'
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
