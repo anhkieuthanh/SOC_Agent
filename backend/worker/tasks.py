@@ -278,3 +278,94 @@ def reconcile_documents_task() -> None:
     finally:
         db.close()
 
+
+@celery_app.task(name="backend.worker.tasks.ingest_vendor_document_task")
+def ingest_vendor_document_task(document_id: str, vendor_name: str, document_name: str, minio_path: str) -> None:
+    """Nạp tài liệu hãng bất đồng bộ: tải từ MinIO → phân tích cú pháp → lập chỉ mục Hindsight."""
+    import hashlib
+    from backend.database.models import VendorDocument
+    from backend.services.vendor_ingestor import VendorDocumentIngestor
+    from backend.services.hindsight_client import HindsightClient
+    from backend.services.key_manager import LlamaParseKeyManager
+    from backend.services.local_parser import parse_docx_locally
+
+    db = SyncSessionLocal()
+    try:
+        doc_uuid = uuid.UUID(document_id) if isinstance(document_id, str) else document_id
+        doc = db.query(VendorDocument).filter(VendorDocument.id == doc_uuid).first()
+        if not doc:
+            return
+
+        # Cập nhật trạng thái → PROCESSING
+        doc.ingestion_status = "PROCESSING"
+        db.commit()
+
+        # Khởi tạo MinIO storage client
+        storage = MinIOStorage(
+            endpoint_url=f"http://{os.getenv('MINIO_ENDPOINT', '127.0.0.1:9000')}",
+            access_key=os.getenv("MINIO_ACCESS_KEY", "minioadmin"),
+            secret_key=os.getenv("MINIO_SECRET_KEY", "minioadmin"),
+            secure=False
+        )
+        hindsight = HindsightClient()
+
+        # Tải file từ MinIO
+        if "/" not in minio_path:
+            raise ValueError(f"Invalid MinIO path: {minio_path}")
+        bucket, key = minio_path.split("/", 1)
+        file_bytes = storage.download_file(bucket, key)
+
+        # Pipeline nạp tài liệu: parsing + Hindsight indexing
+        ingestor = VendorDocumentIngestor(db=db, storage_client=storage, hindsight_client=hindsight)
+
+        _, ext = os.path.splitext(document_name)
+        ext = ext.lower()
+
+        # Phân tích cú pháp (LlamaParse xoay vòng khóa → Local fallback)
+        parsed_markdown = None
+        key_manager = LlamaParseKeyManager(db)
+        active_key = key_manager.get_active_key()
+
+        if active_key:
+            try:
+                parsed_markdown = ingestor._call_llamaparse_api(file_bytes, document_name, active_key)
+            except Exception as e:
+                key_manager.report_error(active_key)
+                if "429" in str(e):
+                    key_manager.mark_exhausted(active_key, reset_in_seconds=3600)
+                parsed_markdown = None
+
+        if not parsed_markdown:
+            if ext == ".docx":
+                parsed_markdown = parse_docx_locally(file_bytes)
+            else:
+                parsed_markdown = f"# Tài liệu: {document_name}\n\n[Parser Fallback] Không thể phân tích nội dung tệp tin {ext}."
+
+        # Lập chỉ mục Vector trên Hindsight
+        file_hash = hashlib.sha256(file_bytes).hexdigest()
+        hindsight_doc_id = hindsight.upload_document(
+            filename=f"{file_hash}.md",
+            content=parsed_markdown,
+            vendor_name=vendor_name
+        )
+
+        # Cập nhật trạng thái → COMPLETED
+        doc.hindsight_doc_id = hindsight_doc_id
+        doc.ingestion_status = "COMPLETED"
+        doc.ingestion_error = None
+        db.commit()
+
+    except Exception as e:
+        db.rollback()
+        try:
+            doc_uuid = uuid.UUID(document_id) if isinstance(document_id, str) else document_id
+            failed_doc = db.query(VendorDocument).filter(VendorDocument.id == doc_uuid).first()
+            if failed_doc:
+                failed_doc.ingestion_status = "FAILED"
+                failed_doc.ingestion_error = str(e)[:500]
+                db.commit()
+        except Exception:
+            pass
+        raise e
+    finally:
+        db.close()

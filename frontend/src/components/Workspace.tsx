@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ArrowLeft, Send, Check, X, Download, AlertCircle, RefreshCw, FileText, Bot, User, FileCheck2, Search, History } from 'lucide-react';
+import { ArrowLeft, Send, Check, X, Download, AlertCircle, RefreshCw, FileText, Bot, User, FileCheck2, Search, History, Upload } from 'lucide-react';
 import { List } from 'react-window';
 import './Workspace.css';
 
@@ -583,6 +583,44 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
             <span className="progress-value">{project?.processed_rows}/{project?.total_rows} dòng</span>
           </div>
         </div>
+      </div>
+
+      {/* TOP ZONE: Full-width RFP File Upload/Info Area (Per Design Spec Section 2) */}
+      <div className="workspace-topzone glass-card">
+        {project?.rfp_file_minio_path ? (
+          <div className="topzone-file-info">
+            <div className="topzone-file-details">
+              <FileText size={20} className="topzone-file-icon" />
+              <div>
+                <span className="topzone-filename">
+                  {project.rfp_file_minio_path.split('/').pop() || 'Tệp RFP'}
+                </span>
+                <span className="topzone-meta">
+                  Trạng thái: <span className={`topzone-status ${project.status.toLowerCase()}`}>{project.status}</span>
+                  {project.status === 'PROCESSING' && (
+                    <> — Tiến độ: {project.processed_rows}/{project.total_rows} dòng</>
+                  )}
+                </span>
+              </div>
+            </div>
+            {project.status === 'PROCESSING' && (
+              <div className="topzone-progress-bar">
+                <div 
+                  className="topzone-progress-fill"
+                  style={{ width: `${project.total_rows > 0 ? (project.processed_rows / project.total_rows * 100) : 0}%` }}
+                />
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="topzone-upload-area">
+            <Upload size={24} className="topzone-upload-icon" />
+            <div className="topzone-upload-text">
+              <span className="topzone-upload-title">Tải lên tệp yêu cầu kỹ thuật (RFP)</span>
+              <span className="topzone-upload-hint">Hỗ trợ định dạng DOCX và XLSX/XLS</span>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Workspace Split Screen Layout */}

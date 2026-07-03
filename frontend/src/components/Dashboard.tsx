@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Briefcase, FileCheck, RefreshCw, DollarSign, Clock, FileText, Upload, AlertCircle } from 'lucide-react';
+import { VendorPanel } from './VendorPanel';
 import './Dashboard.css';
 
 interface Project {
@@ -115,6 +116,14 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
 
   return (
     <div className="dashboard-container">
+      <div className="dashboard-two-column">
+        {/* LEFT COLUMN: Vendor Management Panel (Luồng A) */}
+        <div className="dashboard-left-panel glass-card">
+          <VendorPanel />
+        </div>
+
+        {/* RIGHT COLUMN: KPIs + Project List (Luồng B entry) */}
+        <div className="dashboard-right-panel">
       {/* KPI Cards section */}
       <div className="kpi-grid">
         <div className="kpi-card glass-card">
@@ -339,6 +348,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
           </div>
         </div>
       )}
+        </div>{/* end dashboard-right-panel */}
+      </div>{/* end dashboard-two-column */}
     </div>
   );
 };

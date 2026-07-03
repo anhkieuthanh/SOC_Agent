@@ -1,10 +1,41 @@
 .dashboard-container {
   padding: 32px 24px;
-  max-width: 1200px;
+  max-width: 1440px;
   margin: 0 auto;
   width: 100%;
   overflow-y: auto;
   flex: 1;
+}
+
+/* Two-column layout: Vendor Panel (left) + Projects (right) */
+.dashboard-two-column {
+  display: grid;
+  grid-template-columns: 380px 1fr;
+  gap: 24px;
+  min-height: calc(100vh - 140px);
+}
+
+.dashboard-left-panel {
+  position: sticky;
+  top: 24px;
+  max-height: calc(100vh - 140px);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.dashboard-right-panel {
+  min-width: 0;
+}
+
+@media (max-width: 1024px) {
+  .dashboard-two-column {
+    grid-template-columns: 1fr;
+  }
+  .dashboard-left-panel {
+    position: static;
+    max-height: 400px;
+  }
 }
 
 /* KPI grids */

@@ -1,4 +1,11 @@
+import os
 import uvicorn
+from dotenv import load_dotenv
+
+# Tìm đường dẫn .env ở thư mục gốc và nạp cấu hình
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+load_dotenv(os.path.join(ROOT_DIR, '.env'))
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from backend.api.progress import router as progress_router

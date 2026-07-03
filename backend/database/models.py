@@ -61,9 +61,11 @@ class VendorDocument(Base):
     vendor_name = Column(String(100), nullable=False)
     document_name = Column(String(255), nullable=False)
     minio_path = Column(String(512), nullable=False)
-    hindsight_doc_id = Column(String(100), nullable=False)
+    hindsight_doc_id = Column(String(100), nullable=True)  # Nullable: chưa có khi đang PENDING/PROCESSING
     file_hash = Column(String(64), nullable=False)
     is_archived = Column(Boolean, default=False)
+    ingestion_status = Column(String(50), default="PENDING")  # PENDING, PROCESSING, COMPLETED, FAILED
+    ingestion_error = Column(TEXT, nullable=True)  # Chi tiết lỗi nếu FAILED
     uploaded_at = Column(DateTime, default=datetime.utcnow)
 
     references = relationship("RequirementReference", back_populates="vendor_document")

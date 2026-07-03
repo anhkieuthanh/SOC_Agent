@@ -919,3 +919,120 @@
   box-shadow: 0 0 12px rgba(99, 102, 241, 0.35);
 }
 
+/* Workspace Top Zone (RFP Upload & Info) */
+.workspace-topzone {
+  padding: 16px 20px;
+  margin-bottom: 16px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.35);
+  border: 1px solid var(--border-color);
+  backdrop-filter: blur(8px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.topzone-file-info {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.topzone-file-details {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.topzone-file-icon {
+  color: var(--primary);
+  filter: drop-shadow(0 0 6px rgba(99, 102, 241, 0.4));
+}
+
+.topzone-filename {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  display: block;
+}
+
+.topzone-meta {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.topzone-status {
+  text-transform: uppercase;
+  font-weight: 700;
+}
+
+.topzone-status.processing {
+  color: var(--color-warning);
+}
+
+.topzone-status.completed {
+  color: var(--color-success);
+}
+
+.topzone-status.failed {
+  color: var(--color-danger);
+}
+
+.topzone-progress-bar {
+  height: 4px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 2px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.topzone-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--primary), var(--primary-glow));
+  box-shadow: 0 0 8px var(--primary-glow);
+  transition: width 0.3s ease;
+}
+
+.topzone-upload-area {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 12px 24px;
+  border: 2px dashed rgba(99, 102, 241, 0.2);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.25s ease;
+}
+
+.topzone-upload-area:hover {
+  border-color: var(--primary);
+  background: rgba(99, 102, 241, 0.04);
+}
+
+.topzone-upload-icon {
+  color: var(--text-secondary);
+  transition: color 0.25s;
+}
+
+.topzone-upload-area:hover .topzone-upload-icon {
+  color: var(--primary);
+}
+
+.topzone-upload-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.topzone-upload-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.topzone-upload-hint {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
