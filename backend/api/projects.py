@@ -31,6 +31,7 @@ class ProjectResponse(BaseModel):
     zip_file_minio_path: Optional[str] = None
     total_rows: int
     processed_rows: int
+    target_vendor: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -95,6 +96,7 @@ async def get_project(project_id: str, db: AsyncSession = Depends(get_db)):
 async def create_project(
     name: str = Form(...),
     customer_name: str = Form(...),
+    target_vendor: str = Form(...),
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db)
 ):
@@ -124,6 +126,7 @@ async def create_project(
     project = Project(
         name=name,
         customer_name=customer_name,
+        target_vendor=target_vendor,
         status="PROCESSING",
         total_rows=0,
         processed_rows=0

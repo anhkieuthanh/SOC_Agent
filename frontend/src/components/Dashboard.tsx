@@ -31,6 +31,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
   const [modalOpen, setModalOpen] = useState(false);
   const [projectName, setProjectName] = useState('');
   const [customerName, setCustomerName] = useState('');
+  const [targetVendor, setTargetVendor] = useState('');
+  const [availableVendors, setAvailableVendors] = useState<string[]>([]);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -125,6 +127,21 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
     return () => clearInterval(interval);
   }, []);
 
+  useEffect(() => {
+    const fetchVendors = async () => {
+      try {
+        const response = await fetch('http://localhost:8000/api/vendors');
+        if (response.ok) {
+          const data = await response.json();
+          setAvailableVendors(data.map((v: any) => v.vendor_name));
+        }
+      } catch (err) {
+        console.error("Failed to fetch vendors:", err);
+      }
+    };
+    fetchVendors();
+  }, []);
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       setSelectedFile(e.target.files[0]);
@@ -133,8 +150,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
 
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!projectName || !customerName || !selectedFile) {
-      setSubmitError('Vui lòng điền đầy đủ thông tin và chọn tệp RFP.');
+    if (!projectName || !customerName || !targetVendor || !selectedFile) {
+      setSubmitError('Vui lòng điền đầy đủ thông tin, chọn hãng thầu và tệp RFP.');
       return;
     }
 
@@ -144,6 +161,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
     const formData = new FormData();
     formData.append('name', projectName);
     formData.append('customer_name', customerName);
+    formData.append('target_vendor', targetVendor);
     formData.append('file', selectedFile);
 
     try {
@@ -163,6 +181,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
       // Reset form
       setProjectName('');
       setCustomerName('');
+      setTargetVendor('');
       setSelectedFile(null);
       setModalOpen(false);
       
@@ -457,6 +476,21 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
                   onChange={(e) => setCustomerName(e.target.value)}
                   required
                 />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Hãng mục tiêu (Target Vendor)</label>
+                <select 
+                  className="form-input"
+                  value={targetVendor}
+                  onChange={(e) => setTargetVendor(e.target.value)}
+                  required
+                >
+                  <option value="">-- Chọn hãng thầu --</option>
+                  {availableVendors.map((vendor) => (
+                    <option key={vendor} value={vendor}>{vendor}</option>
+                  ))}
+                </select>
               </div>
 
               <div className="form-group">
