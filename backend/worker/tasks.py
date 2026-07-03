@@ -213,6 +213,7 @@ def process_rfp_task(project_id: str) -> None:
 @celery_app.task(name="backend.worker.tasks.reconcile_documents_task")
 def reconcile_documents_task() -> None:
     """Hành động đối soát sâu chạy ngầm đối chiếu Hindsight và Postgres."""
+    import hashlib
     from backend.database.models import VendorDocument
     from backend.services.vendor_ingestor import VendorDocumentIngestor
     from backend.services.hindsight_client import HindsightClient, get_bank_id_for_vendor
@@ -234,61 +235,76 @@ def reconcile_documents_task() -> None:
         
         for doc in documents:
             try:
-                # Thử lấy tài liệu từ Hindsight để kiểm soát tồn tại
+                # 1. Đối soát file nhị phân trên MinIO
+                if not doc.minio_path or "/" not in doc.minio_path:
+                    continue
+                bucket, key = doc.minio_path.split("/", 1)
+                file_bytes = storage.download_file(bucket, key)
+                actual_file_hash = hashlib.sha256(file_bytes).hexdigest()
+                file_hash_mismatch = (actual_file_hash != doc.file_hash)
+                
+                # 2. Đối soát tri thức Hindsight
                 bank_id = get_bank_id_for_vendor(doc.vendor_name)
-                hindsight.get_document(doc.hindsight_doc_id, bank_id)
-            except Exception as e:
-                if "404" in str(e):
-                    # KÍCH HOẠT TỰ CHỮA LÀNH (Self-Healing) do tài liệu biến mất khỏi Hindsight
-                    if doc.minio_path and "/" in doc.minio_path:
-                        bucket, key = doc.minio_path.split("/", 1)
-                        try:
-                            file_bytes = storage.download_file(bucket, key)
-                            
-                            # Tạm thời chuyển is_archived = True để ingest_document tạo record mới mà không bị chặn bởi trùng lặp
-                            doc.is_archived = True
-                            db.commit()
-                            
-                            new_doc_id = ingestor.ingest_document(
-                                vendor_name=doc.vendor_name,
-                                document_name=doc.document_name,
-                                file_data=file_bytes
-                            )
-                            
-                            # Cập nhật hindsight_doc_id mới cho bản ghi ban đầu
-                            new_doc_rec = db.query(VendorDocument).filter(VendorDocument.id == new_doc_id).first()
-                            if new_doc_rec:
-                                doc.hindsight_doc_id = new_doc_rec.hindsight_doc_id
-                                doc.is_archived = False
-                                
-                                # Xóa bản ghi phụ vừa tạo bởi ingestor để giữ nguyên ID gốc
-                                db.delete(new_doc_rec)
-                                db.commit()
-                                
-                            log_audit_event_sync(
-                                db,
-                                event_type="RECONCILIATION_HEALED",
-                                severity="WARNING",
-                                message=f"Self-healed missing Hindsight index for doc {doc.document_name}",
-                                details={"document_id": str(doc.id), "new_hindsight_doc_id": doc.hindsight_doc_id}
-                            )
-                        except Exception as heal_err:
-                            log_audit_event_sync(
-                                db,
-                                event_type="RECONCILIATION_FAILED",
-                                severity="ERROR",
-                                message=f"Failed to heal missing doc {doc.document_name}: {str(heal_err)}",
-                                details={"document_id": str(doc.id)}
-                            )
-                else:
-                    # Lỗi kết nối khác
+                hindsight_missing = False
+                content_hash_mismatch = False
+                
+                try:
+                    hindsight_doc = hindsight.get_document(doc.hindsight_doc_id, bank_id)
+                    hindsight_content_hash = hindsight_doc.get("content_hash")
+                    if hindsight_content_hash and doc.content_hash and hindsight_content_hash != doc.content_hash:
+                        content_hash_mismatch = True
+                except Exception as e:
+                    if "404" in str(e):
+                        hindsight_missing = True
+                    else:
+                        raise
+                
+                # 3. Kích hoạt tự chữa lành (Self-Healing) nếu lệch hoặc mất
+                if file_hash_mismatch or hindsight_missing or content_hash_mismatch:
+                    # Tạm thời chuyển is_archived = True để ingest_document tạo record mới mà không bị chặn bởi trùng lặp
+                    doc.is_archived = True
+                    db.commit()
+                    
+                    new_doc_id = ingestor.ingest_document(
+                        vendor_name=doc.vendor_name,
+                        document_name=doc.document_name,
+                        file_data=file_bytes
+                    )
+                    
+                    # Cập nhật hindsight_doc_id mới cho bản ghi ban đầu
+                    new_doc_rec = db.query(VendorDocument).filter(VendorDocument.id == new_doc_id).first()
+                    if new_doc_rec:
+                        doc.hindsight_doc_id = new_doc_rec.hindsight_doc_id
+                        doc.content_hash = new_doc_rec.content_hash
+                        # Cập nhật file_hash sang actual_file_hash mới tải từ MinIO để tránh lặp vô hạn
+                        doc.file_hash = actual_file_hash
+                        doc.is_archived = False
+                        
+                        # Xóa bản ghi phụ vừa tạo bởi ingestor để giữ nguyên ID gốc
+                        db.delete(new_doc_rec)
+                        db.commit()
+                        
                     log_audit_event_sync(
                         db,
-                        event_type="RECONCILIATION_ERROR",
-                        severity="ERROR",
-                        message=f"Connection error checking Hindsight doc {doc.document_name}: {str(e)}",
-                        details={"document_id": str(doc.id)}
+                        event_type="RECONCILIATION_HEALED",
+                        severity="WARNING",
+                        message=f"Self-healed content/checksum mismatch for doc {doc.document_name}",
+                        details={
+                            "document_id": str(doc.id),
+                            "file_hash_mismatch": file_hash_mismatch,
+                            "content_hash_mismatch": content_hash_mismatch,
+                            "hindsight_missing": hindsight_missing
+                        }
                     )
+            except Exception as e:
+                # Ghi nhận lỗi đối soát
+                log_audit_event_sync(
+                    db,
+                    event_type="RECONCILIATION_ERROR",
+                    severity="ERROR",
+                    message=f"Reconciliation check failed for doc {doc.document_name}: {str(e)}",
+                    details={"document_id": str(doc.id)}
+                )
     finally:
         db.close()
 

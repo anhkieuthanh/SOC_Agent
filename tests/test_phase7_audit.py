@@ -362,5 +362,80 @@ async def test_get_requirement_history(async_db_session: AsyncSession):
     assert history_list[1]["updated_by"] == "Engineer A"
 
 
+@pytest.mark.asyncio
+@patch("backend.worker.tasks.MinIOStorage")
+@patch("backend.services.hindsight_client.HindsightClient")
+@patch("backend.services.vendor_ingestor.VendorDocumentIngestor")
+async def test_reconciliation_checksum_mismatch(
+    mock_ingestor_class,
+    mock_hindsight_class,
+    mock_storage_class,
+    async_db_session: AsyncSession
+):
+    """Kiểm tra đối soát tự phục hồi (Self-Healing) khi lệch checksum file trên MinIO hoặc Hindsight"""
+    from unittest.mock import MagicMock
+    from backend.database.models import VendorDocument
+    import hashlib
+
+    mock_hs = MagicMock()
+    mock_hindsight_class.return_value = mock_hs
+    
+    mock_st = MagicMock()
+    mock_storage_class.return_value = mock_st
+    # file gốc tải từ MinIO sinh ra hash khác với hash123 trong DB
+    new_file_data = b"New binary file data"
+    new_file_hash = hashlib.sha256(new_file_data).hexdigest()
+    mock_st.download_file.return_value = new_file_data
+    
+    mock_ing = MagicMock()
+    mock_ingestor_class.return_value = mock_ing
+    mock_ing.ingest_document.return_value = "healed_hs_id"
+
+    # Tạo VendorDocument đang active trong DB với hash ban đầu
+    doc = VendorDocument(
+        vendor_name="Cisco",
+        document_name="cisco.docx",
+        minio_path="vendor-docs/Cisco/hash123.docx",
+        hindsight_doc_id="hs_doc_123",
+        file_hash="hash123",
+        content_hash="old_content_hash",
+        is_archived=False
+    )
+    async_db_session.add(doc)
+    await async_db_session.commit()
+
+    # Giả lập Hindsight trả về content_hash cũ nhưng file_hash lệch sẽ kích hoạt self-healing
+    mock_hs.get_document.return_value = {"content_hash": "old_content_hash"}
+
+    # Chạy tiến trình đối soát (gọi đồng bộ)
+    from backend.worker.tasks import reconcile_documents_task
+    
+    with patch("backend.worker.tasks.SyncSessionLocal") as mock_session_maker:
+        mock_sync_session = MagicMock()
+        mock_session_maker.return_value = mock_sync_session
+        mock_sync_session.query().filter().all.return_value = [doc]
+        
+        # Thiết lập bản ghi nạp lại có ID mới
+        new_rec = MagicMock()
+        new_rec.hindsight_doc_id = "healed_hs_id"
+        new_rec.content_hash = "healed_content_hash"
+        mock_sync_session.query().filter().first.return_value = new_rec
+        
+        reconcile_documents_task()
+        
+        # Kiểm chứng đã thực hiện nạp lại tài liệu
+        mock_st.download_file.assert_called_once_with("vendor-docs", "Cisco/hash123.docx")
+        mock_ing.ingest_document.assert_called_once_with(
+            vendor_name="Cisco",
+            document_name="cisco.docx",
+            file_data=new_file_data
+        )
+        
+        # Kiểm chứng đã cập nhật hindsight_doc_id mới, content_hash mới, và đặc biệt là file_hash mới vào DB
+        assert doc.hindsight_doc_id == "healed_hs_id"
+        assert doc.content_hash == "healed_content_hash"
+        assert doc.file_hash == new_file_hash
+
+
 
 
