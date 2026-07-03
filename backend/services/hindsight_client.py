@@ -58,3 +58,27 @@ class HindsightClient:
             raise RuntimeError(f"Hindsight upload failed with status {e.code}: {error_msg}") from e
         except Exception as e:
             raise RuntimeError(f"Hindsight connection failed: {e}") from e
+
+    def delete_document(self, document_id: str) -> None:
+        """Xóa tài liệu và các vector lưu trữ tương ứng khỏi Hindsight."""
+        url = f"{self.base_url}/v1/default/banks/default/documents/{document_id}"
+        headers = {
+            "Authorization": f"Bearer {self.api_key}"
+        }
+        req = urllib.request.Request(
+            url,
+            headers=headers,
+            method="DELETE"
+        )
+        try:
+            with urllib.request.urlopen(req) as response:
+                if response.status not in (200, 204):
+                    raise RuntimeError(f"Unexpected status: {response.status}")
+        except HTTPError as e:
+            # Cho phép bỏ qua lỗi nếu document không còn tồn tại trên server Hindsight (idempotent)
+            if e.code != 404:
+                error_msg = e.read().decode('utf-8')
+                raise RuntimeError(f"Hindsight delete failed with status {e.code}: {error_msg}") from e
+        except Exception as e:
+            raise RuntimeError(f"Hindsight connection failed during delete: {e}") from e
+

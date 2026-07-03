@@ -1,12 +1,17 @@
 import pytest
 import pytest_asyncio
+from unittest.mock import patch, MagicMock
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker, Session
 
-from backend.database.config import Base
+from backend.database.config import Base, get_db
 from backend.database.models import SystemAuditLog
 from backend.services.audit_logger import log_audit_event_sync, log_audit_event_async
+
+
 
 @pytest_asyncio.fixture
 async def async_db_session() -> AsyncSession:
@@ -126,4 +131,94 @@ async def test_linear_rollback_endpoint(async_db_session: AsyncSession):
     histories = result.scalars().all()
     assert len(histories) == 2
     assert any(h.version_number == 2 for h in histories)
+
+@pytest.mark.asyncio
+@patch("backend.api.vendors.MinIOStorage")
+@patch("backend.api.vendors.HindsightClient")
+async def test_vendor_document_delete_flow(mock_hindsight, mock_storage, async_db_session: AsyncSession):
+    """Kiểm tra quy trình xóa tài liệu hãng (xóa mềm khi đang sử dụng, xóa cứng khi chưa dùng)"""
+    from unittest.mock import MagicMock
+    from backend.database.models import Project, ProjectRequirement, VendorDocument, RequirementReference
+
+    mock_hs_instance = MagicMock()
+    mock_hindsight.return_value = mock_hs_instance
+    
+    mock_st_instance = MagicMock()
+    mock_storage.return_value = mock_st_instance
+
+    # 1. Tạo VendorDocument mẫu
+    doc_in_use = VendorDocument(
+        vendor_name="Cisco",
+        document_name="cisco_switch.pdf",
+        minio_path="vendor-docs/Cisco/hash1.pdf",
+        hindsight_doc_id="hs_doc_1",
+        file_hash="hash1",
+        is_archived=False
+    )
+    doc_free = VendorDocument(
+        vendor_name="Juniper",
+        document_name="juniper_router.pdf",
+        minio_path="vendor-docs/Juniper/hash2.pdf",
+        hindsight_doc_id="hs_doc_2",
+        file_hash="hash2",
+        is_archived=False
+    )
+    async_db_session.add_all([doc_in_use, doc_free])
+    await async_db_session.commit()
+
+    # Tạo tham chiếu giả để doc_in_use bị coi là đang được dùng
+    proj = Project(name="Proj test ref", customer_name="Customer test ref")
+    async_db_session.add(proj)
+    await async_db_session.commit()
+    
+    req = ProjectRequirement(
+        project_id=proj.id,
+        requirement_text="Req test ref",
+        row_index=1
+    )
+    async_db_session.add(req)
+    await async_db_session.commit()
+
+    ref = RequirementReference(
+        requirement_id=req.id,
+        vendor_document_id=doc_in_use.id
+    )
+    async_db_session.add(ref)
+    await async_db_session.commit()
+
+    from backend.api.vendors import router
+    app = FastAPI()
+    app.include_router(router)
+    
+    async def override_get_db():
+        yield async_db_session
+    app.dependency_overrides[get_db] = override_get_db
+
+    client = TestClient(app)
+
+    # TEST A: Xóa tài liệu đang sử dụng -> SOFT DELETE
+    response = client.delete(f"/api/vendors/documents/{str(doc_in_use.id)}")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "soft_deleted"
+    
+    await async_db_session.refresh(doc_in_use)
+    assert doc_in_use.is_archived is True
+    
+    # TEST B: Xóa tài liệu chưa dùng -> HARD DELETE (xóa Postgres, MinIO, Hindsight)
+    response = client.delete(f"/api/vendors/documents/{str(doc_free.id)}")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "hard_deleted"
+
+    # Kiểm tra database không còn doc_free
+    check_result = await async_db_session.execute(
+        select(VendorDocument).filter(VendorDocument.id == doc_free.id)
+    )
+    assert check_result.scalars().first() is None
+    
+    # Kiểm tra đã gọi s3_client và hindsight
+    mock_st_instance.delete_file.assert_called_once_with("vendor-docs", "Juniper/hash2.pdf")
+    mock_hs_instance.delete_document.assert_called_once_with("hs_doc_2")
+
 
