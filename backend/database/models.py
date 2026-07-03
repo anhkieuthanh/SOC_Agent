@@ -1,14 +1,14 @@
 import uuid
 from datetime import datetime
-from sqlalchemy import Column, String, Integer, Numeric, DateTime, Boolean, ForeignKey, TEXT
-from sqlalchemy.dialects.postgresql import UUID, JSONB
+from sqlalchemy import Column, String, Integer, Numeric, DateTime, Boolean, ForeignKey, TEXT, Uuid
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 from backend.database.config import Base
 
 class Project(Base):
     __tablename__ = "projects"
     
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    id = Column(Uuid, primary_key=True, default=uuid.uuid4)
     name = Column(String(255), nullable=False)
     customer_name = Column(String(255), nullable=False)
     status = Column(String(50), default="PROCESSING")
@@ -26,8 +26,8 @@ class Project(Base):
 class ProjectRequirement(Base):
     __tablename__ = "project_requirements"
     
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    project_id = Column(UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    id = Column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id = Column(Uuid, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
     requirement_text = Column(TEXT, nullable=False)
     compliance_status = Column(String(50), nullable=True)
     response_text = Column(TEXT, nullable=True)
@@ -44,8 +44,8 @@ class ProjectRequirement(Base):
 class RequirementHistory(Base):
     __tablename__ = "requirement_history"
     
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    requirement_id = Column(UUID(as_uuid=True), ForeignKey("project_requirements.id", ondelete="CASCADE"), nullable=False)
+    id = Column(Uuid, primary_key=True, default=uuid.uuid4)
+    requirement_id = Column(Uuid, ForeignKey("project_requirements.id", ondelete="CASCADE"), nullable=False)
     version_number = Column(Integer, nullable=False)
     compliance_status = Column(String(50), nullable=False)
     response_text = Column(TEXT, nullable=False)
@@ -57,7 +57,7 @@ class RequirementHistory(Base):
 class VendorDocument(Base):
     __tablename__ = "vendor_documents"
     
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    id = Column(Uuid, primary_key=True, default=uuid.uuid4)
     vendor_name = Column(String(100), nullable=False)
     document_name = Column(String(255), nullable=False)
     minio_path = Column(String(512), nullable=False)
@@ -71,9 +71,9 @@ class VendorDocument(Base):
 class RequirementReference(Base):
     __tablename__ = "requirement_references"
     
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    requirement_id = Column(UUID(as_uuid=True), ForeignKey("project_requirements.id", ondelete="CASCADE"), nullable=False)
-    vendor_document_id = Column(UUID(as_uuid=True), ForeignKey("vendor_documents.id", ondelete="RESTRICT"), nullable=False) # ON DELETE RESTRICT
+    id = Column(Uuid, primary_key=True, default=uuid.uuid4)
+    requirement_id = Column(Uuid, ForeignKey("project_requirements.id", ondelete="CASCADE"), nullable=False)
+    vendor_document_id = Column(Uuid, ForeignKey("vendor_documents.id", ondelete="RESTRICT"), nullable=False) # ON DELETE RESTRICT
     created_at = Column(DateTime, default=datetime.utcnow)
 
     requirement = relationship("ProjectRequirement", back_populates="references")
@@ -82,7 +82,7 @@ class RequirementReference(Base):
 class LlamaParseKey(Base):
     __tablename__ = "llamaparse_keys"
     
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    id = Column(Uuid, primary_key=True, default=uuid.uuid4)
     api_key = Column(String(255), unique=True, nullable=False)
     status = Column(String(50), default="ACTIVE")
     rate_limit_reset_at = Column(DateTime, nullable=True)
@@ -92,7 +92,7 @@ class LlamaParseKey(Base):
 class SystemAuditLog(Base):
     __tablename__ = "system_audit_logs"
     
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    id = Column(Uuid, primary_key=True, default=uuid.uuid4)
     event_type = Column(String(100), nullable=False)
     severity = Column(String(20), default="INFO")
     message = Column(TEXT, nullable=False)
