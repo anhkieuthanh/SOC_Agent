@@ -68,6 +68,7 @@ class VendorDocument(Base):
     ingestion_status = Column(String(50), default="PENDING")  # PENDING, PROCESSING, COMPLETED, FAILED
     ingestion_error = Column(TEXT, nullable=True)  # Chi tiết lỗi nếu FAILED
     uploaded_at = Column(DateTime, default=datetime.utcnow)
+    content_hash = Column(String(64), nullable=True)
 
     references = relationship("RequirementReference", back_populates="vendor_document")
 
