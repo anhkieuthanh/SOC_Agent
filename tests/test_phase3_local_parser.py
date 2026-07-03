@@ -32,3 +32,27 @@ def test_parse_docx_locally_success():
     assert "Dòng cấu hình 1." in result
     assert "Dòng cấu hình 2." in result
     assert "  " not in [line.strip() for line in result.split("\n")] # Không chứa dòng trắng vô nghĩa
+
+def test_parse_pdf_with_markitdown():
+    """Kiểm tra parse tệp PDF nhị phân sang Markdown sử dụng local markitdown"""
+    from backend.services.local_parser import parse_with_markitdown
+    
+    minimal_pdf_bytes = (
+        b"%PDF-1.4\n"
+        b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+        b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
+        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << >> /Contents 4 0 R >>\nendobj\n"
+        b"4 0 obj\n<< /Length 44 >>\nstream\n"
+        b"BT\n/F1 12 Tf\n72 712 Td\n(Hello from local PDF parser) Tj\nET\n"
+        b"endstream\nendobj\n"
+        b"xref\n0 5\n0000000000 65535 f\n0000000009 00000 n\n0000000058 00000 n\n0000000115 00000 n\n0000000210 00000 n\n"
+        b"trailer\n<< /Size 5 /Root 1 0 R >>\n"
+        b"startxref\n305\n%%EOF"
+    )
+    
+    result = parse_with_markitdown(minimal_pdf_bytes, ".pdf")
+    
+    # Do PDF tự sinh tối giản, ký tự có thể có khoảng trắng/xuống dòng nhưng chuỗi gốc phải được parse
+    # Loại bỏ khoảng trắng/xuống dòng để so khớp nội dung
+    clean_result = result.replace("\n", "").replace(" ", "")
+    assert "Hello" in clean_result or "local" in clean_result or "PDF" in clean_result
