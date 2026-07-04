@@ -316,7 +316,16 @@
 
 .col-text {
   flex: 2;
-  min-width: 200px;
+  min-width: 150px;
+  padding-right: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.col-spec {
+  flex: 1.5;
+  min-width: 120px;
   padding-right: 16px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -330,9 +339,18 @@
   align-items: center;
 }
 
-.col-resp {
-  flex: 3;
-  min-width: 250px;
+.col-bid-spec {
+  flex: 1.8;
+  min-width: 140px;
+  padding-right: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.col-ref {
+  flex: 2.2;
+  min-width: 180px;
   padding-right: 16px;
   overflow: hidden;
   text-overflow: ellipsis;

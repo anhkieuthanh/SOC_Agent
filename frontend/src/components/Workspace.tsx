@@ -10,6 +10,9 @@ interface Requirement {
   compliance_status: string | null;
   approval_status: string;
   response_text: string | null;
+  requirement_spec: string | null;
+  bid_spec: string | null;
+  reference_text: string | null;
   current_version: number;
   row_index: number;
   sheet_name: string | null;
@@ -54,12 +57,14 @@ interface RequirementRowProps {
   onShowHistory: (req: Requirement) => void;
   editingRequirementId: string | null;
   onDoubleClickRow: (req: Requirement) => void;
-  onSaveEdit: (id: string, compliance: string, response: string) => void;
+  onSaveEdit: (id: string, compliance: string, bidSpec: string, referenceText: string) => void;
   onCancelEdit: () => void;
   editComplianceStatus: string;
   setEditComplianceStatus: (val: string) => void;
-  editResponseText: string;
-  setEditResponseText: (val: string) => void;
+  editBidSpec: string;
+  setEditBidSpec: (val: string) => void;
+  editReferenceText: string;
+  setEditReferenceText: (val: string) => void;
   onOpenCommentModal: (req: Requirement) => void;
 }
 
@@ -79,8 +84,10 @@ const RequirementRow = ({
   onCancelEdit,
   editComplianceStatus,
   setEditComplianceStatus,
-  editResponseText,
-  setEditResponseText,
+  editBidSpec,
+  setEditBidSpec,
+  editReferenceText,
+  setEditReferenceText,
   onOpenCommentModal
 }: {
   index: number;
@@ -117,6 +124,13 @@ const RequirementRow = ({
       </div>
       <div className="col-idx">{req.row_index}</div>
       <div className="col-text" title={req.requirement_text}>{req.requirement_text}</div>
+      
+      {/* 2. Thông số yêu cầu */}
+      <div className="col-spec" title={req.requirement_spec || ''}>
+        {req.requirement_spec || '—'}
+      </div>
+
+      {/* 3. Đáp ứng */}
       <div className="col-status">
         {isEditing ? (
           <select
@@ -139,20 +153,39 @@ const RequirementRow = ({
           </span>
         )}
       </div>
-      <div className="col-resp" title={req.response_text || ''}>
+
+      {/* 4. Thông số đáp ứng */}
+      <div className="col-bid-spec" title={req.bid_spec || ''}>
         {isEditing ? (
           <input
             type="text"
-            value={editResponseText}
-            onChange={(e) => setEditResponseText(e.target.value)}
+            value={editBidSpec}
+            onChange={(e) => setEditBidSpec(e.target.value)}
             className="form-input edit-input"
-            style={{ width: '90%', fontSize: '13px', padding: '4px 8px', background: 'var(--neutral-bg)', border: '1px solid var(--border-color)', borderRadius: '4px', color: 'var(--text-primary)' }}
-            autoFocus
+            style={{ width: '95%', fontSize: '12px', padding: '4px 8px', background: 'var(--neutral-bg)', border: '1px solid var(--border-color)', borderRadius: '4px', color: 'var(--text-primary)' }}
+            placeholder="Nhập thông số chào thầu..."
           />
         ) : (
-          req.response_text || '—'
+          req.bid_spec || '—'
         )}
       </div>
+
+      {/* 5. Tài liệu tham chiếu */}
+      <div className="col-ref" title={req.reference_text || ''}>
+        {isEditing ? (
+          <input
+            type="text"
+            value={editReferenceText}
+            onChange={(e) => setEditReferenceText(e.target.value)}
+            className="form-input edit-input"
+            style={{ width: '95%', fontSize: '12px', padding: '4px 8px', background: 'var(--neutral-bg)', border: '1px solid var(--border-color)', borderRadius: '4px', color: 'var(--text-primary)' }}
+            placeholder="Tham chiếu..."
+          />
+        ) : (
+          req.reference_text || '—'
+        )}
+      </div>
+
       <div className="col-actions">
         <div className="action-buttons">
           {isEditing ? (
@@ -162,7 +195,7 @@ const RequirementRow = ({
                 style={{ padding: '2px 8px', fontSize: '11px', height: 'auto' }}
                 onClick={(e) => {
                   e.stopPropagation();
-                  onSaveEdit(req.id, editComplianceStatus, editResponseText);
+                  onSaveEdit(req.id, editComplianceStatus, editBidSpec, editReferenceText);
                 }}
               >
                 Lưu
@@ -257,7 +290,8 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
   // Inline edit states
   const [editingRequirementId, setEditingRequirementId] = useState<string | null>(null);
   const [editComplianceStatus, setEditComplianceStatus] = useState<string>('YES');
-  const [editResponseText, setEditResponseText] = useState<string>('');
+  const [editBidSpec, setEditBidSpec] = useState<string>('');
+  const [editReferenceText, setEditReferenceText] = useState<string>('');
 
   // Comment & Knowledge Contribution states
   const [commentModalReq, setCommentModalReq] = useState<Requirement | null>(null);
@@ -495,17 +529,19 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
   const handleDoubleClickRow = (req: Requirement) => {
     setEditingRequirementId(req.id);
     setEditComplianceStatus(req.compliance_status || 'YES');
-    setEditResponseText(req.response_text || '');
+    setEditBidSpec(req.bid_spec || '');
+    setEditReferenceText(req.reference_text || '');
   };
 
-  const handleSaveEdit = async (id: string, compliance: string, response: string) => {
+  const handleSaveEdit = async (id: string, compliance: string, bidSpec: string, referenceText: string) => {
     try {
       const res = await fetch(`http://localhost:8000/api/requirements/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           compliance_status: compliance,
-          response_text: response
+          bid_spec: bidSpec,
+          reference_text: referenceText
         })
       });
       if (!res.ok) throw new Error('Không thể cập nhật yêu cầu');
@@ -890,9 +926,11 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
               />
             </div>
             <div className="col-idx">#</div>
-            <div className="col-text">Nội Dung Yêu Cầu Kỹ Thuật</div>
+            <div className="col-text">Mô Tả Yêu Cầu Kỹ Thuật</div>
+            <div className="col-spec">Thông Số Yêu Cầu</div>
             <div className="col-status">Trạng Thái</div>
-            <div className="col-resp">Giải Trình Đáp Ứng AI</div>
+            <div className="col-bid-spec">Thông Số Đáp Ứng AI</div>
+            <div className="col-ref">Tài Liệu Tham Chiếu</div>
             <div className="col-actions">Thao Tác</div>
           </div>
 
@@ -925,8 +963,10 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
                   onCancelEdit: handleCancelEdit,
                   editComplianceStatus,
                   setEditComplianceStatus,
-                  editResponseText,
-                  setEditResponseText,
+                  editBidSpec,
+                  setEditBidSpec,
+                  editReferenceText,
+                  setEditReferenceText,
                   onOpenCommentModal: handleOpenCommentModal
                 } as any}
                 style={{ height: 500, width: '100%' }}
