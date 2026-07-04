@@ -426,7 +426,8 @@
   justify-content: space-between;
   align-items: center;
   padding: 0 24px;
-  background: rgba(9, 13, 22, 0.85);
+  background: var(--bg-card);
+  border-top: 1px solid var(--border-color);
 }
 
 .footer-status-msg {
@@ -535,7 +536,7 @@
 .search-input {
   width: 100%;
   padding: 8px 12px 8px 36px;
-  background: rgba(9, 13, 22, 0.6);
+  background: rgba(255, 255, 255, 0.8);
   border: 1px solid var(--border-color);
   border-radius: 8px;
   color: var(--text-primary);
@@ -732,7 +733,7 @@
 
 /* History Modal layout */
 .requirement-context {
-  background: rgba(9, 13, 22, 0.5);
+  background: rgba(0, 0, 0, 0.02);
   border: 1px solid var(--border-color);
   border-radius: 8px;
   padding: 16px;
@@ -906,7 +907,7 @@
   gap: 12px;
   padding: 16px 24px;
   border-top: 1px solid var(--border-color);
-  background: rgba(9, 13, 22, 0.4);
+  background: rgba(0, 0, 0, 0.02);
 }
 
 .finalize-action-btn {
