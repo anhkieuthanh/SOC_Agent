@@ -40,6 +40,9 @@ class ProjectRequirement(Base):
     compliance_status = Column(String(50), nullable=True)
     approval_status = Column(String(50), default="PENDING", nullable=False)
     response_text = Column(TEXT, nullable=True)
+    requirement_spec = Column(TEXT, nullable=True)
+    bid_spec = Column(TEXT, nullable=True)
+    reference_text = Column(TEXT, nullable=True)
     current_version = Column(Integer, default=1)
     row_index = Column(Integer, nullable=False)
     sheet_name = Column(String(100), nullable=True)
@@ -59,6 +62,9 @@ class RequirementHistory(Base):
     compliance_status = Column(String(50), nullable=False)
     approval_status = Column(String(50), default="PENDING", nullable=False)
     response_text = Column(TEXT, nullable=False)
+    requirement_spec = Column(TEXT, nullable=True)
+    bid_spec = Column(TEXT, nullable=True)
+    reference_text = Column(TEXT, nullable=True)
     updated_at = Column(DateTime, default=datetime.utcnow)
     updated_by = Column(String(100), nullable=False) # NOT NULL
 
