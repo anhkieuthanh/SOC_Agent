@@ -64,8 +64,8 @@ const RequirementRow = ({
 } & RequirementRowProps) => {
   const req = requirements[index];
   if (!req) return null;
-  const isPending = req.compliance_status === 'PENDING_REVIEW';
-  const isApproved = req.compliance_status === 'APPROVED';
+  const isPending = req.approval_status === 'PENDING';
+  const isApproved = req.approval_status === 'APPROVED';
   const isSelected = selectedIds.has(req.id);
 
   return (
@@ -89,9 +89,9 @@ const RequirementRow = ({
       <div className="col-text" title={req.requirement_text}>{req.requirement_text}</div>
       <div className="col-status">
         <span className={`badge ${
-          req.compliance_status === 'YES' || req.compliance_status === 'APPROVED' ? 'badge-success' :
+          req.compliance_status === 'YES' ? 'badge-success' :
           req.compliance_status === 'NO' ? 'badge-danger' :
-          req.compliance_status === 'PENDING_REVIEW' ? 'badge-warning' : 'badge-neutral'
+          req.compliance_status === 'PARTIAL' ? 'badge-warning' : 'badge-neutral'
         }`}>
           {req.compliance_status || 'CHƯA TRẢ LỜI'}
         </span>
@@ -382,9 +382,9 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
 
     const matchesStatus =
       filterStatus === 'ALL' ||
-      (filterStatus === 'PENDING' && req.compliance_status === 'PENDING_REVIEW') ||
-      (filterStatus === 'APPROVED' && (req.compliance_status === 'APPROVED' || req.compliance_status === 'YES')) ||
-      (filterStatus === 'REJECTED' && (req.compliance_status === 'REJECTED' || req.compliance_status === 'NO'));
+      (filterStatus === 'PENDING' && req.approval_status === 'PENDING') ||
+      (filterStatus === 'APPROVED' && req.approval_status === 'APPROVED' && (req.compliance_status === 'YES' || req.compliance_status === 'PARTIAL')) ||
+      (filterStatus === 'REJECTED' && req.compliance_status === 'NO');
 
     return matchesSearch && matchesStatus;
   });
@@ -402,7 +402,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
   };
 
   const handleToggleSelectAll = (filteredReqs: Requirement[]) => {
-    const pendingFiltered = filteredReqs.filter(r => r.compliance_status === 'PENDING_REVIEW');
+    const pendingFiltered = filteredReqs.filter(r => r.approval_status === 'PENDING');
     const allSelected = pendingFiltered.every(r => selectedIds.has(r.id));
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -808,13 +808,13 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
                 className={`filter-tab ${filterStatus === 'PENDING' ? 'active' : ''}`}
                 onClick={() => setFilterStatus('PENDING')}
               >
-                Chờ duyệt ({requirements.filter(r => r.compliance_status === 'PENDING_REVIEW').length})
+                Chờ duyệt ({requirements.filter(r => r.approval_status === 'PENDING').length})
               </button>
               <button 
                 className={`filter-tab ${filterStatus === 'APPROVED' ? 'active' : ''}`}
                 onClick={() => setFilterStatus('APPROVED')}
               >
-                Đồng ý ({requirements.filter(r => r.compliance_status === 'APPROVED' || r.compliance_status === 'YES').length})
+                Đồng ý ({requirements.filter(r => r.approval_status === 'APPROVED' && (r.compliance_status === 'YES' || r.compliance_status === 'PARTIAL')).length})
               </button>
               <button 
                 className={`filter-tab ${filterStatus === 'REJECTED' ? 'active' : ''}`}
@@ -829,7 +829,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
             <div className="col-select">
               <input 
                 type="checkbox" 
-                checked={filteredRequirements.length > 0 && filteredRequirements.filter(r => r.compliance_status === 'PENDING_REVIEW').length > 0 && filteredRequirements.filter(r => r.compliance_status === 'PENDING_REVIEW').every(r => selectedIds.has(r.id))}
+                checked={filteredRequirements.length > 0 && filteredRequirements.filter(r => r.approval_status === 'PENDING').length > 0 && filteredRequirements.filter(r => r.approval_status === 'PENDING').every(r => selectedIds.has(r.id))}
                 onChange={() => handleToggleSelectAll(filteredRequirements)}
                 title="Chọn tất cả dòng chờ duyệt"
               />
@@ -887,7 +887,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
           <button 
             className="btn btn-secondary"
             onClick={() => setShowFinalizeModal(true)}
-            disabled={finalizing || project?.status !== 'COMPLETED'}
+            disabled={finalizing || project?.status === 'COMPLETED' || project?.status === 'PROCESSING'}
           >
             {finalizing ? (
               <>
@@ -908,7 +908,21 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
               rel="noopener noreferrer"
             >
               <Download size={16} />
-              Tải kết quả thầu (In-place Result)
+              Tải kết quả thầu
+            </a>
+          )}
+
+          {project?.zip_file_minio_path && (
+            <a 
+              href={`http://localhost:9000/${project.zip_file_minio_path}`}
+              download
+              className="btn btn-secondary"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ background: 'rgba(99, 102, 241, 0.08)', borderColor: 'rgba(99, 102, 241, 0.2)', color: 'var(--primary)' }}
+            >
+              <Download size={16} />
+              Tải ZIP tài liệu hãng (References)
             </a>
           )}
         </div>
@@ -962,8 +976,9 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
                       Phiên bản hiện tại (V{showHistoryReq.current_version})
                     </div>
                     <span className={`badge ${
-                      showHistoryReq.compliance_status === 'YES' || showHistoryReq.compliance_status === 'APPROVED' ? 'badge-success' :
-                      showHistoryReq.compliance_status === 'NO' ? 'badge-danger' : 'badge-warning'
+                      showHistoryReq.compliance_status === 'YES' ? 'badge-success' :
+                      showHistoryReq.compliance_status === 'NO' ? 'badge-danger' :
+                      showHistoryReq.compliance_status === 'PARTIAL' ? 'badge-warning' : 'badge-neutral'
                     }`}>
                       {showHistoryReq.compliance_status || 'CHƯA TRẢ LỜI'}
                     </span>
@@ -988,8 +1003,9 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
                         </div>
                         <div className="timeline-meta">
                           <span className={`badge ${
-                            log.compliance_status === 'YES' || log.compliance_status === 'APPROVED' ? 'badge-success' :
-                            log.compliance_status === 'NO' ? 'badge-danger' : 'badge-warning'
+                            log.compliance_status === 'YES' ? 'badge-success' :
+                            log.compliance_status === 'NO' ? 'badge-danger' :
+                            log.compliance_status === 'PARTIAL' ? 'badge-warning' : 'badge-neutral'
                           }`}>
                             {log.compliance_status}
                           </span>
@@ -1031,12 +1047,12 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
               <div className="finalize-warning-content">
                 <p>Bạn đang thực hiện chốt dự án <strong>{project?.name}</strong>.</p>
                 
-                {requirements.filter(r => r.compliance_status === 'PENDING_REVIEW').length > 0 ? (
+                {requirements.filter(r => r.approval_status === 'PENDING').length > 0 ? (
                   <div className="warning-box danger">
                     <AlertCircle size={20} />
                     <div>
                       <strong>Cảnh báo quan trọng:</strong>
-                      <p>Hệ thống phát hiện vẫn còn <strong>{requirements.filter(r => r.compliance_status === 'PENDING_REVIEW').length}</strong> yêu cầu kỹ thuật thầu đang ở trạng thái <strong>Chờ duyệt (PENDING_REVIEW)</strong>.</p>
+                      <p>Hệ thống phát hiện vẫn còn <strong>{requirements.filter(r => r.approval_status === 'PENDING').length}</strong> yêu cầu kỹ thuật thầu chưa được xem xét và phê duyệt.</p>
                     </div>
                   </div>
                 ) : (

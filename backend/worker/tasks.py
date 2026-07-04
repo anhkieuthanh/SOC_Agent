@@ -214,6 +214,7 @@ def process_rfp_task(project_id: str) -> None:
                 table_index=req_item["table_index"],
                 coordinate_metadata=req_item["coordinate_metadata"],
                 compliance_status=None,
+                approval_status="PENDING",
                 response_text=None
             )
             db.add(requirement)
@@ -230,6 +231,7 @@ def process_rfp_task(project_id: str) -> None:
                 {Project.processed_rows: Project.processed_rows + 1}
             )
             db.commit()
+            db.expire(project, ['processed_rows'])
 
         if not is_stopped:
             project.status = "REVIEWING"

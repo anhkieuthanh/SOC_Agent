@@ -44,6 +44,7 @@ class RequirementResponse(BaseModel):
     project_id: uuid.UUID
     requirement_text: str
     compliance_status: Optional[str] = None
+    approval_status: str
     response_text: Optional[str] = None
     current_version: int
     row_index: int
@@ -59,6 +60,7 @@ class RequirementHistoryResponse(BaseModel):
     requirement_id: uuid.UUID
     version_number: int
     compliance_status: str
+    approval_status: str
     response_text: str
     updated_at: datetime
     updated_by: str
@@ -378,7 +380,7 @@ async def approve_requirement(requirement_id: str, db: AsyncSession = Depends(ge
     if not req:
         raise HTTPException(status_code=404, detail="Requirement not found")
 
-    req.compliance_status = "APPROVED"
+    req.approval_status = "APPROVED"
     await db.commit()
     await db.refresh(req)
     return req
@@ -408,6 +410,7 @@ async def reject_requirement(requirement_id: str, db: AsyncSession = Depends(get
     if last_history:
         # Phục hồi dữ liệu từ bản ghi lịch sử
         req.compliance_status = last_history.compliance_status
+        req.approval_status = last_history.approval_status
         req.response_text = last_history.response_text
         req.current_version = last_history.version_number
         
@@ -416,6 +419,7 @@ async def reject_requirement(requirement_id: str, db: AsyncSession = Depends(get
     else:
         # Nếu chưa từng sửa đổi (không có lịch sử), reset về trạng thái ban đầu của version 1
         req.compliance_status = None
+        req.approval_status = "PENDING"
         req.response_text = None
         req.current_version = 1
 
@@ -492,13 +496,15 @@ async def chat_interaction(project_id: str, payload: ChatRequest, db: AsyncSessi
         requirement_id=req.id,
         version_number=req.current_version,
         compliance_status=req.compliance_status or "None",
+        approval_status=req.approval_status,
         response_text=req.response_text or "",
         updated_by="User"
     )
     db.add(history)
 
-    # 2. Cập nhật dòng yêu cầu thầu sang trạng thái PENDING_REVIEW
-    req.compliance_status = "PENDING_REVIEW"
+    # 2. Cập nhật dòng yêu cầu thầu mới, đặt approval_status thành PENDING
+    req.compliance_status = status_candidate_upper
+    req.approval_status = "PENDING"
     req.response_text = response_candidate if response_candidate else f"[{status_candidate_upper}] Đã cập nhật"
     req.current_version += 1
 
@@ -507,12 +513,15 @@ async def chat_interaction(project_id: str, payload: ChatRequest, db: AsyncSessi
     # Broadcast cập nhật qua websocket ở đây nếu có hệ thống Pub/Sub, hoặc qua state polling
     return ChatResponse(
         success=True,
-        message=f"Đã cập nhật dòng số {row_index} sang trạng thái PENDING_REVIEW với câu trả lời mới."
+        message=f"Đã đề xuất thay đổi dòng số {row_index} sang trạng thái {status_candidate_upper} (chờ duyệt)."
     )
 
 @router.post("/api/projects/{project_id}/finalize")
 async def finalize_project(project_id: str, db: AsyncSession = Depends(get_db)):
-    """Chốt kết quả dự án thầu, thực thi cơ chế ghi đè in-place và tạo tệp tin kết quả trên MinIO."""
+    """Chốt kết quả dự án thầu, thực thi cơ chế ghi đè in-place và tạo tệp tin kết quả + ZIP tham chiếu trên MinIO."""
+    import zipfile
+    from backend.database.models import RequirementReference, VendorDocument
+
     try:
         proj_uuid = uuid.UUID(project_id)
     except ValueError:
@@ -522,6 +531,11 @@ async def finalize_project(project_id: str, db: AsyncSession = Depends(get_db)):
     project = result.scalars().first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+
+    # 1. Chuyển trạng thái dự án sang APPROVED tạm thời
+    project.status = "APPROVED"
+    await db.commit()
+    await db.refresh(project)
 
     # Sử dụng SyncSessionLocal và InPlaceOverwriter đồng bộ
     sync_db = SyncSessionLocal()
@@ -533,21 +547,77 @@ async def finalize_project(project_id: str, db: AsyncSession = Depends(get_db)):
             secure=False
         )
         
+        # 2. Ghi đè in-place câu trả lời vào file RFP gốc
         overwriter = InPlaceOverwriter(db=sync_db, storage_client=storage)
         overwriter.overwrite_project_file(str(project.id))
         
+        # Đồng bộ lại DB cho project để lấy result_file_minio_path
+        sync_db.refresh(project)
+        
+        # 3. Gom và đóng gói ZIP tài liệu tham chiếu hãng
+        ref_records = (
+            sync_db.query(RequirementReference)
+            .join(ProjectRequirement)
+            .filter(ProjectRequirement.project_id == project.id)
+            .all()
+        )
+        unique_doc_ids = list(set(ref.vendor_document_id for ref in ref_records))
+        unique_docs = (
+            sync_db.query(VendorDocument)
+            .filter(VendorDocument.id.in_(unique_doc_ids))
+            .all()
+        )
+
+        zip_buffer = io.BytesIO()
+        with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
+            # Ghi file đáp ứng thầu vào thư mục gốc của file ZIP
+            if project.result_file_minio_path:
+                res_parts = project.result_file_minio_path.split("/", 1)
+                res_bucket = res_parts[0]
+                res_key = res_parts[1]
+                res_bytes = storage.download_file(res_bucket, res_key)
+                
+                _, ext = os.path.splitext(res_key)
+                safe_proj_name = re.sub(r'[^a-zA-Z0-9_\- ]+', '_', project.name)
+                zip_file.writestr(f"{safe_proj_name}{ext}", res_bytes)
+            
+            # Ghi các tài liệu đặc tả của hãng vào thư mục references/
+            for doc in unique_docs:
+                try:
+                    if doc.minio_path and "/" in doc.minio_path:
+                        doc_parts = doc.minio_path.split("/", 1)
+                        doc_bucket = doc_parts[0]
+                        doc_key = doc_parts[1]
+                        doc_bytes = storage.download_file(doc_bucket, doc_key)
+                        zip_file.writestr(f"references/{doc.document_name}", doc_bytes)
+                except Exception as doc_err:
+                    print(f"Warning: Failed to add vendor doc {doc.document_name} to ZIP: {doc_err}")
+
+        # 4. Tải tệp ZIP lên MinIO bucket rfp-results
+        safe_proj_name = re.sub(r'[^a-zA-Z0-9_\- ]+', '_', project.name)
+        zip_key = f"projects/{str(project.id)}/result/{safe_proj_name}_references.zip"
+        storage.upload_file("rfp-results", zip_key, zip_buffer.getvalue(), "application/zip")
+
+        # Cập nhật kết quả vào database chính
+        project.zip_file_minio_path = f"rfp-results/{zip_key}"
+        project.status = "COMPLETED"
+        sync_db.commit()
+
         # Reload thông tin project từ database async
         await db.refresh(project)
         
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error running in-place overwriter: {str(e)}")
+        project.status = "FAILED"
+        await db.commit()
+        raise HTTPException(status_code=500, detail=f"Error running in-place overwriter or ZIP packaging: {str(e)}")
     finally:
         sync_db.close()
 
     return {
         "success": True,
-        "message": "Project finalized and result file generated successfully.",
-        "result_file_minio_path": project.result_file_minio_path
+        "message": "Project finalized, response document and references ZIP generated successfully.",
+        "result_file_minio_path": project.result_file_minio_path,
+        "zip_file_minio_path": project.zip_file_minio_path
     }
 
 class RollbackRequest(BaseModel):
@@ -580,6 +650,7 @@ async def rollback_requirement(requirement_id: str, payload: RollbackRequest, db
         requirement_id=req.id,
         version_number=req.current_version,
         compliance_status=req.compliance_status or "None",
+        approval_status=req.approval_status,
         response_text=req.response_text or "",
         updated_by="User"
     )
@@ -587,6 +658,7 @@ async def rollback_requirement(requirement_id: str, payload: RollbackRequest, db
 
     # 2. Revert bản chính và tăng phiên bản tuyến tính
     req.compliance_status = target_history.compliance_status
+    req.approval_status = target_history.approval_status
     req.response_text = target_history.response_text
     req.current_version += 1
 

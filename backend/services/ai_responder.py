@@ -86,6 +86,7 @@ class AIResponder:
             status = "YES"
 
         requirement.compliance_status = status
+        requirement.approval_status = "PENDING"
         requirement.response_text = f"Dựa trên tài liệu chính thức của hãng {vendor_name}:\n" + "\n".join([f"- {txt}" for txt in matched_texts])
         self.db.commit()
 

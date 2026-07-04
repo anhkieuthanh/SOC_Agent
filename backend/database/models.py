@@ -38,6 +38,7 @@ class ProjectRequirement(Base):
     project_id = Column(Uuid, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
     requirement_text = Column(TEXT, nullable=False)
     compliance_status = Column(String(50), nullable=True)
+    approval_status = Column(String(50), default="PENDING", nullable=False)
     response_text = Column(TEXT, nullable=True)
     current_version = Column(Integer, default=1)
     row_index = Column(Integer, nullable=False)
@@ -56,6 +57,7 @@ class RequirementHistory(Base):
     requirement_id = Column(Uuid, ForeignKey("project_requirements.id", ondelete="CASCADE"), nullable=False)
     version_number = Column(Integer, nullable=False)
     compliance_status = Column(String(50), nullable=False)
+    approval_status = Column(String(50), default="PENDING", nullable=False)
     response_text = Column(TEXT, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow)
     updated_by = Column(String(100), nullable=False) # NOT NULL
