@@ -135,3 +135,25 @@ class HindsightClient:
             raise RuntimeError(f"Hindsight get failed with status {e.code}: {e.reason}") from e
         except Exception as e:
             raise RuntimeError(f"Hindsight connection failed during get: {e}") from e
+
+    def list_documents(self, bank_id: str) -> dict:
+        """Lấy danh sách tài liệu từ một bank trong Hindsight."""
+        url = f"{self.base_url}/v1/default/banks/{bank_id}/documents"
+        headers = {
+            "Authorization": f"Bearer {self.api_key}"
+        }
+        req = urllib.request.Request(
+            url,
+            headers=headers,
+            method="GET"
+        )
+        try:
+            with urllib.request.urlopen(req) as response:
+                return json.loads(response.read().decode('utf-8'))
+        except HTTPError as e:
+            if e.code == 404:
+                return {"total": 0, "items": []}
+            error_msg = e.read().decode('utf-8')
+            raise RuntimeError(f"Hindsight list failed with status {e.code}: {error_msg}") from e
+        except Exception as e:
+            raise RuntimeError(f"Hindsight connection failed during list: {e}") from e

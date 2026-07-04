@@ -9,8 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update, delete
 from pydantic import BaseModel
 
+from sqlalchemy.orm import joinedload
 from backend.database.config import get_db, SyncSessionLocal
-from backend.database.models import Project, ProjectRequirement, RequirementHistory
+from backend.database.models import Project, ProjectRequirement, RequirementHistory, Customer
 from backend.storage.minio_client import MinIOStorage
 from backend.services.validation import validate_rfp_file, ValidationError
 from backend.services.overwriter import InPlaceOverwriter
@@ -21,6 +22,7 @@ router = APIRouter()
 class ProjectResponse(BaseModel):
     id: uuid.UUID
     name: str
+    customer_id: uuid.UUID
     customer_name: str
     status: str
     created_at: datetime
@@ -50,6 +52,7 @@ class RequirementResponse(BaseModel):
     class Config:
         from_attributes = True
 
+# Response models for history
 class RequirementHistoryResponse(BaseModel):
     id: uuid.UUID
     requirement_id: uuid.UUID
@@ -69,24 +72,29 @@ class ChatResponse(BaseModel):
     success: bool
     message: str
 
-# --- Endpoints ---
+# --- API Endpoints ---
 
 @router.get("/api/projects", response_model=List[ProjectResponse])
 async def get_projects(db: AsyncSession = Depends(get_db)):
-    """Lấy danh sách dự án sắp xếp theo thời gian tạo mới nhất."""
-    result = await db.execute(select(Project).order_by(Project.created_at.desc()))
+    result = await db.execute(
+        select(Project)
+        .options(joinedload(Project.customer))
+        .order_by(Project.created_at.desc())
+    )
     projects = result.scalars().all()
     return projects
 
 @router.get("/api/projects/{project_id}", response_model=ProjectResponse)
 async def get_project(project_id: str, db: AsyncSession = Depends(get_db)):
-    """Lấy thông tin chi tiết một dự án."""
     try:
         proj_uuid = uuid.UUID(project_id)
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid project UUID format")
-
-    result = await db.execute(select(Project).filter(Project.id == proj_uuid))
+    result = await db.execute(
+        select(Project)
+        .options(joinedload(Project.customer))
+        .filter(Project.id == proj_uuid)
+    )
     project = result.scalars().first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -220,7 +228,7 @@ async def preview_project_file(
 @router.post("/api/projects", response_model=ProjectResponse)
 async def create_project(
     name: str = Form(...),
-    customer_name: str = Form(...),
+    customer_id: str = Form(...),
     target_vendor: str = Form(...),
     temp_file_path: str = Form(...),
     column_mapping: str = Form("{}"),
@@ -257,9 +265,19 @@ async def create_project(
         raise HTTPException(status_code=500, detail=f"Failed to download temp file: {str(e)}")
 
     # 4. Tạo mới dự án lưu vào database
+    try:
+        cust_uuid = uuid.UUID(customer_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid customer UUID format")
+
+    cust_result = await db.execute(select(Customer).filter(Customer.id == cust_uuid))
+    customer = cust_result.scalars().first()
+    if not customer:
+        raise HTTPException(status_code=404, detail="Customer not found")
+
     project = Project(
         name=name,
-        customer_name=customer_name,
+        customer_id=customer.id,
         target_vendor=target_vendor,
         column_mapping=column_mapping_dict,
         status="PROCESSING",
@@ -298,6 +316,13 @@ async def create_project(
     except Exception as e:
         print(f"Warning: Celery task could not be queued: {str(e)}")
 
+    # Load customer relation for response serialization
+    result = await db.execute(
+        select(Project)
+        .options(joinedload(Project.customer))
+        .filter(Project.id == project.id)
+    )
+    project = result.scalars().first()
     return project
 
 @router.get("/api/projects/{project_id}/requirements", response_model=List[RequirementResponse])

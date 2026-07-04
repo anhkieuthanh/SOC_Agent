@@ -31,7 +31,7 @@ class AIResponder:
         vendor_bank = get_bank_id_for_vendor(vendor_name)
         
         # Tạo slug cho customer name
-        cust_name = requirement.project.customer_name if requirement.project else "generic"
+        cust_name = requirement.project.customer.name if (requirement.project and requirement.project.customer) else "generic"
         cust_slug = re.sub(r'[^a-zA-Z0-9_-]+', '-', cust_name.lower()).strip('-')
         cust_bank = f"customer-{cust_slug}" if cust_slug else "customer-generic"
         

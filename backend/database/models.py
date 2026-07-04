@@ -10,7 +10,7 @@ class Project(Base):
     
     id = Column(Uuid, primary_key=True, default=uuid.uuid4)
     name = Column(String(255), nullable=False)
-    customer_name = Column(String(255), nullable=False)
+    customer_id = Column(Uuid, ForeignKey("customers.id", ondelete="RESTRICT"), nullable=False)
     status = Column(String(50), default="PROCESSING")
     created_at = Column(DateTime, default=datetime.utcnow)
     elapsed_time_seconds = Column(Integer, nullable=True)
@@ -23,7 +23,12 @@ class Project(Base):
     target_vendor = Column(String(100), nullable=True)
     column_mapping = Column(JSONB, nullable=True)
 
+    customer = relationship("Customer", back_populates="projects")
     requirements = relationship("ProjectRequirement", back_populates="project", cascade="all, delete-orphan")
+
+    @property
+    def customer_name(self) -> str:
+        return self.customer.name if self.customer else ""
 
 class ProjectRequirement(Base):
     __tablename__ = "project_requirements"
@@ -103,3 +108,13 @@ class SystemAuditLog(Base):
     message = Column(TEXT, nullable=False)
     details = Column(JSONB, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+class Customer(Base):
+    __tablename__ = "customers"
+    
+    id = Column(Uuid, primary_key=True, default=uuid.uuid4)
+    name = Column(String(255), unique=True, nullable=False)
+    hindsight_bank_id = Column(String(100), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    
+    projects = relationship("Project", back_populates="customer")
