@@ -175,9 +175,12 @@ async def upload_vendor_document(
             ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         }
         content_type = content_type_map.get(ext, "application/octet-stream")
+        
+        import re
+        vendor_dir = re.sub(r'[^a-zA-Z0-9_-]+', '-', vendor_name.lower()).strip('-') or "unnamed"
         doc_id = uuid.uuid4()
         filename_val = file.filename or f"document{ext}"
-        object_key = f"vendors/{vendor_name}/{str(doc_id)}/{filename_val}"
+        object_key = f"vendors/{vendor_dir}/{str(doc_id)}/{filename_val}"
         storage.upload_file("vendor-docs", object_key, file_bytes, content_type)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to upload to storage: {str(e)}")
