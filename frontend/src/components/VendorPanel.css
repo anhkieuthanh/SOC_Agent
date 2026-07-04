@@ -390,6 +390,13 @@
   box-shadow: 0 0 12px rgba(var(--primary-rgb, 99, 102, 241), 0.08);
 }
 
+.folder-upload-zone.dragging {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: rgba(var(--primary-rgb, 99, 102, 241), 0.08);
+  box-shadow: 0 0 16px rgba(var(--primary-rgb, 99, 102, 241), 0.15);
+}
+
 /* --- Hidden File Input --- */
 
 .hidden-file-input {

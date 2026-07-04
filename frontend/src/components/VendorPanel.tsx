@@ -121,38 +121,50 @@ export const VendorPanel: React.FC = () => {
       setCreating(false);
     }
   };
-
   const handleUploadClick = (vendorName: string) => {
     setUploadingFolder(vendorName);
     fileInputRef.current?.click();
   };
 
-  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !uploadingFolder) return;
+  const uploadFiles = async (files: FileList | File[], vendorName: string) => {
+    setUploadingFolder(vendorName);
+    const fileArray = Array.from(files);
+    let successCount = 0;
+    let errors: string[] = [];
 
-    const formData = new FormData();
-    formData.append('file', file);
-
-    try {
-      const res = await fetch(`http://localhost:8000/api/vendors/${encodeURIComponent(uploadingFolder)}/documents`, {
-        method: 'POST',
-        body: formData
-      });
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.detail || 'Upload thất bại');
+    for (const file of fileArray) {
+      const formData = new FormData();
+      formData.append('file', file);
+      try {
+        const res = await fetch(`http://localhost:8000/api/vendors/${encodeURIComponent(vendorName)}/documents`, {
+          method: 'POST',
+          body: formData
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(`${file.name}: ${err.detail || 'Upload thất bại'}`);
+        }
+        successCount++;
+      } catch (err: any) {
+        errors.push(err.message);
       }
-      await fetchDocs(uploadingFolder);
-      await fetchFolders();
-    } catch (err: any) {
-      alert(err.message);
-    } finally {
-      setUploadingFolder(null);
-      if (fileInputRef.current) fileInputRef.current.value = '';
     }
+
+    if (errors.length > 0) {
+      alert(`Đã tải lên thành công ${successCount}/${fileArray.length} tài liệu.\nLỗi:\n${errors.join('\n')}`);
+    }
+
+    await fetchDocs(vendorName);
+    await fetchFolders();
+    setUploadingFolder(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
+  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0 || !uploadingFolder) return;
+    await uploadFiles(files, uploadingFolder);
+  };
   const handleDeleteDoc = async (docId: string, vendorName: string) => {
     if (!confirm('Bạn chắc chắn muốn xóa tài liệu này?')) return;
     try {
@@ -293,9 +305,25 @@ export const VendorPanel: React.FC = () => {
                     <div 
                       className="folder-upload-zone"
                       onClick={() => handleUploadClick(folder.vendor_name)}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        e.currentTarget.classList.add('dragging');
+                      }}
+                      onDragLeave={(e) => {
+                        e.preventDefault();
+                        e.currentTarget.classList.remove('dragging');
+                      }}
+                      onDrop={async (e) => {
+                        e.preventDefault();
+                        e.currentTarget.classList.remove('dragging');
+                        const files = e.dataTransfer.files;
+                        if (files && files.length > 0) {
+                          await uploadFiles(files, folder.vendor_name);
+                        }
+                      }}
                     >
                       <Upload size={16} />
-                      <span>Tải lên tài liệu mới (.pdf, .docx, .xlsx, .pptx)</span>
+                      <span>Kéo thả hoặc Click để tải lên tài liệu mới (.pdf, .docx, .xlsx, .pptx)</span>
                     </div>
                   </div>
                 )}
@@ -312,6 +340,7 @@ export const VendorPanel: React.FC = () => {
         className="hidden-file-input"
         accept=".pdf,.docx,.xlsx,.xls,.pptx"
         onChange={handleFileSelected}
+        multiple
       />
 
       {/* Create Folder Modal */}

@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, distinct
+from sqlalchemy import select, func, distinct, case
 from pydantic import BaseModel
 
 from backend.database.config import get_db
@@ -52,7 +52,7 @@ async def list_vendor_folders(db: AsyncSession = Depends(get_db)):
     result = await db.execute(
         select(
             VendorDocument.vendor_name,
-            func.count(VendorDocument.id).label("document_count"),
+            func.count(case((VendorDocument.document_name != "__folder_placeholder__", VendorDocument.id))).label("document_count"),
             func.max(VendorDocument.uploaded_at).label("latest_upload")
         )
         .filter(VendorDocument.is_archived == False)
