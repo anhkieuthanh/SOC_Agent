@@ -36,6 +36,7 @@ class ProjectResponse(BaseModel):
     total_rows: int
     processed_rows: int
     target_vendor: Optional[str] = None
+    target_models: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -272,6 +273,7 @@ async def create_project(
     name: str = Form(...),
     customer_id: str = Form(...),
     target_vendor: str = Form(...),
+    target_models: Optional[str] = Form(None),
     temp_file_path: str = Form(...),
     rfp_original_filename: str = Form(""),
     column_mapping: str = Form("{}"),
@@ -322,6 +324,7 @@ async def create_project(
         name=name,
         customer_id=customer.id,
         target_vendor=target_vendor,
+        target_models=target_models,
         column_mapping=column_mapping_dict,
         rfp_original_filename=rfp_original_filename or None,
         status="PROCESSING",
