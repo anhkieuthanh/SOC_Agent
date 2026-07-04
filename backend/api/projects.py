@@ -47,6 +47,9 @@ class RequirementResponse(BaseModel):
     compliance_status: Optional[str] = None
     approval_status: str
     response_text: Optional[str] = None
+    requirement_spec: Optional[str] = None
+    bid_spec: Optional[str] = None
+    reference_text: Optional[str] = None
     current_version: int
     row_index: int
     sheet_name: Optional[str] = None
@@ -63,6 +66,9 @@ class RequirementHistoryResponse(BaseModel):
     compliance_status: str
     approval_status: str
     response_text: str
+    requirement_spec: Optional[str] = None
+    bid_spec: Optional[str] = None
+    reference_text: Optional[str] = None
     updated_at: datetime
     updated_by: str
 
@@ -78,7 +84,10 @@ class ChatResponse(BaseModel):
 
 class RequirementUpdateRequest(BaseModel):
     compliance_status: str
-    response_text: str
+    response_text: Optional[str] = None
+    requirement_spec: Optional[str] = None
+    bid_spec: Optional[str] = None
+    reference_text: Optional[str] = None
 
 class ContributeKnowledgeRequest(BaseModel):
     comment_text: str
@@ -666,6 +675,9 @@ async def rollback_requirement(requirement_id: str, payload: RollbackRequest, db
         compliance_status=req.compliance_status or "None",
         approval_status=req.approval_status,
         response_text=req.response_text or "",
+        requirement_spec=req.requirement_spec,
+        bid_spec=req.bid_spec,
+        reference_text=req.reference_text,
         updated_by="User"
     )
     db.add(old_history)
@@ -674,6 +686,9 @@ async def rollback_requirement(requirement_id: str, payload: RollbackRequest, db
     req.compliance_status = target_history.compliance_status
     req.approval_status = target_history.approval_status
     req.response_text = target_history.response_text
+    req.requirement_spec = target_history.requirement_spec
+    req.bid_spec = target_history.bid_spec
+    req.reference_text = target_history.reference_text
     req.current_version += 1
 
     await db.commit()
@@ -704,13 +719,23 @@ async def update_requirement(
         compliance_status=req.compliance_status or "None",
         approval_status=req.approval_status,
         response_text=req.response_text or "",
+        requirement_spec=req.requirement_spec,
+        bid_spec=req.bid_spec,
+        reference_text=req.reference_text,
         updated_by="User (Manual Edit)"
     )
     db.add(history)
 
     # 2. Cập nhật bản ghi mới
     req.compliance_status = payload.compliance_status
-    req.response_text = payload.response_text
+    if payload.response_text is not None:
+        req.response_text = payload.response_text
+    if payload.requirement_spec is not None:
+        req.requirement_spec = payload.requirement_spec
+    if payload.bid_spec is not None:
+        req.bid_spec = payload.bid_spec
+    if payload.reference_text is not None:
+        req.reference_text = payload.reference_text
     req.approval_status = "PENDING"  # Trở lại trạng thái chờ duyệt
     req.current_version += 1
 
