@@ -222,6 +222,31 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
     }
   };
 
+  const handleReprocess = async () => {
+    if (!confirm('Bạn có chắc chắn muốn xóa kết quả cũ và chạy lại toàn bộ bước xử lý phân tích RFP?')) return;
+    try {
+      const response = await fetch(`http://localhost:8000/api/projects/${projectId}/reprocess`, {
+        method: 'POST'
+      });
+      if (!response.ok) {
+        const err = await response.json();
+        throw new Error(err.detail || 'Chạy lại xử lý thất bại');
+      }
+      
+      // Xóa tạm thời danh sách yêu cầu cũ trên UI
+      setRequirements([]);
+      
+      // Tải lại dữ liệu dự án
+      const projRes = await fetch(`http://localhost:8000/api/projects/${projectId}`);
+      if (projRes.ok) {
+        const projData = await projRes.json();
+        setProject(projData);
+      }
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
   const handleRenameProjectClick = () => {
     if (!project) return;
     setRenameName(project.name);
@@ -659,7 +684,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
                 </span>
                 <span className="topzone-meta">
                   Trạng thái: <span className={`topzone-status ${project.status.toLowerCase()}`}>{project.status}</span>
-                  {project.status === 'PROCESSING' && (
+                  {project.status === 'PROCESSING' ? (
                     <>
                       <span> — Tiến độ: {project.processed_rows}/{project.total_rows} dòng</span>
                       <button 
@@ -670,6 +695,14 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
                         <Square size={10} /> Dừng xử lý
                       </button>
                     </>
+                  ) : (
+                    <button
+                      className="btn btn-secondary reprocess-btn"
+                      onClick={handleReprocess}
+                      style={{ marginLeft: '12px', padding: '3px 8px', fontSize: '11px', height: 'auto', display: 'inline-flex', alignItems: 'center', gap: '4px', verticalAlign: 'middle', background: 'rgba(99, 102, 241, 0.08)', borderColor: 'rgba(99, 102, 241, 0.2)', color: 'var(--primary)' }}
+                    >
+                      <RefreshCw size={10} /> Chạy lại xử lý
+                    </button>
                   )}
                 </span>
               </div>

@@ -643,6 +643,51 @@ async def stop_project_processing(project_id: str, db: AsyncSession = Depends(ge
     return project
 
 
+@router.post("/api/projects/{project_id}/reprocess", response_model=ProjectResponse)
+async def reprocess_project(project_id: str, db: AsyncSession = Depends(get_db)):
+    """Xóa kết quả cũ và chạy lại toàn bộ bước xử lý phân tích RFP."""
+    try:
+        proj_uuid = uuid.UUID(project_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid project UUID format")
+
+    result = await db.execute(
+        select(Project)
+        .options(joinedload(Project.customer))
+        .filter(Project.id == proj_uuid)
+    )
+    project = result.scalars().first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    if project.status == "PROCESSING":
+        raise HTTPException(status_code=400, detail="Dự án đang xử lý, hãy dừng trước khi chạy lại.")
+
+    if not project.rfp_file_minio_path:
+        raise HTTPException(status_code=400, detail="Dự án không có tệp RFP để xử lý.")
+
+    # 1. Xóa toàn bộ requirements cũ (cascade xóa history + references)
+    await db.execute(
+        delete(ProjectRequirement).where(ProjectRequirement.project_id == proj_uuid)
+    )
+
+    # 2. Reset counters
+    project.status = "PROCESSING"
+    project.total_rows = 0
+    project.processed_rows = 0
+    await db.commit()
+    await db.refresh(project)
+
+    # 3. Kích hoạt Celery task mới
+    try:
+        from backend.worker.tasks import process_rfp_task
+        process_rfp_task.delay(str(project.id))
+    except Exception as e:
+        print(f"Warning: Celery task could not be queued: {str(e)}")
+
+    return project
+
+
 @router.patch("/api/projects/{project_id}/rename", response_model=ProjectResponse)
 async def rename_project(project_id: str, payload: ProjectRenameRequest, db: AsyncSession = Depends(get_db)):
     """Sửa tên dự án thầu."""
