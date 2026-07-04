@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus, Briefcase, FileCheck, RefreshCw, DollarSign, Clock, FileText, Upload, AlertCircle, Settings, Key, Trash2, ChevronLeft, ChevronRight, Eye, ToggleLeft, ToggleRight, FolderOpen, Users } from 'lucide-react';
+import { Plus, Briefcase, FileCheck, RefreshCw, DollarSign, Clock, FileText, Upload, AlertCircle, Settings, Key, Trash2, ChevronLeft, ChevronRight, ToggleLeft, ToggleRight, FolderOpen, Users } from 'lucide-react';
 import { VendorPanel } from './VendorPanel';
 import './Dashboard.css';
 
@@ -50,7 +50,6 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
   // Modal states
   const [modalOpen, setModalOpen] = useState(false);
   const [projectName, setProjectName] = useState('');
-  const [customerName, setCustomerName] = useState('');
   const [targetVendor, setTargetVendor] = useState('');
   const [availableVendors, setAvailableVendors] = useState<string[]>([]);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -518,7 +517,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
                 <div className="error-alert">
                   <AlertCircle size={20} />
                   <span>{error}</span>
-                  <button className="btn btn-secondary btn-icon" onClick={fetchProjects} style={{ marginLeft: 'auto' }}>
+                  <button className="btn btn-secondary btn-icon" onClick={() => fetchProjects(true)} style={{ marginLeft: 'auto' }}>
                     <RefreshCw size={14} />
                   </button>
                 </div>
@@ -1010,6 +1009,13 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
                       );
                     })
                   )}
+                </div>
+              )}
+
+              {submitError && (
+                <div className="error-alert" style={{ marginTop: '12px' }}>
+                  <AlertCircle size={16} />
+                  <span>{submitError}</span>
                 </div>
               )}
 
