@@ -41,9 +41,11 @@ interface PreviewResponse {
 
 interface DashboardProps {
   onSelectProject: (projectId: string) => void;
+  initialTab?: string | null;
+  initialCustomerId?: string | null;
 }
 
-export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
+export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTab, initialCustomerId }) => {
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -67,26 +69,45 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
   const [columnMappings, setColumnMappings] = useState<Record<string, { req_col: number; status_col: number; resp_col: number; skip: boolean }>>({});
 
   // Tab State: 'projects', 'customers', 'vendors', or 'settings'
-  const [activeTab, setActiveTab] = useState<'projects' | 'customers' | 'vendors' | 'settings'>(() => {
+  const validTabs = ['projects', 'customers', 'vendors', 'settings'] as const;
+  type TabType = typeof validTabs[number];
+  const [activeTab, setActiveTab] = useState<TabType>(() => {
+    if (initialTab && validTabs.includes(initialTab as TabType)) {
+      return initialTab as TabType;
+    }
     const saved = localStorage.getItem('dashboard_active_tab');
-    if (saved === 'projects' || saved === 'customers' || saved === 'vendors' || saved === 'settings') {
-      return saved;
+    if (saved && validTabs.includes(saved as TabType)) {
+      return saved as TabType;
     }
     return 'projects';
   });
 
+  // Sync tab changes to localStorage and URL hash
   useEffect(() => {
     localStorage.setItem('dashboard_active_tab', activeTab);
+    // Only update hash if we're not viewing a customer detail
+    if (!selectedCustomerId) {
+      window.location.hash = `#/tab/${activeTab}`;
+    }
   }, [activeTab]);
 
   // Customer State Hooks
   const [customers, setCustomers] = useState<any[]>([]);
   const [customersLoading, setCustomersLoading] = useState(false);
   const [customersError, setCustomersError] = useState<string | null>(null);
-  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(initialCustomerId || null);
   const [selectedCustomerDetail, setSelectedCustomerDetail] = useState<any | null>(null);
   const [customerDetailLoading, setCustomerDetailLoading] = useState(false);
   const [customerDetailSubTab, setCustomerDetailSubTab] = useState<'projects' | 'knowledge'>('projects');
+
+  // Sync customer selection to URL hash
+  useEffect(() => {
+    if (selectedCustomerId) {
+      window.location.hash = `#/customer/${selectedCustomerId}`;
+    } else if (activeTab) {
+      window.location.hash = `#/tab/${activeTab}`;
+    }
+  }, [selectedCustomerId]);
   
   // Create Customer Modal States
   const [showCreateCustomerModal, setShowCreateCustomerModal] = useState(false);
