@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus, Briefcase, FileCheck, RefreshCw, DollarSign, Clock, FileText, Upload, AlertCircle, Settings, Key, Trash2, ChevronLeft, ChevronRight, Eye, ToggleLeft, ToggleRight, FolderOpen } from 'lucide-react';
+import { Plus, Briefcase, FileCheck, RefreshCw, DollarSign, Clock, FileText, Upload, AlertCircle, Settings, Key, Trash2, ChevronLeft, ChevronRight, Eye, ToggleLeft, ToggleRight, FolderOpen, Users } from 'lucide-react';
 import { VendorPanel } from './VendorPanel';
 import './Dashboard.css';
 
