@@ -612,6 +612,9 @@ async def finalize_project(project_id: str, db: AsyncSession = Depends(get_db)):
         # Cập nhật kết quả vào database chính
         sync_project.zip_file_minio_path = f"rfp-results/{zip_key}"
         sync_project.status = "COMPLETED"
+        if sync_project.created_at:
+            delta = datetime.utcnow() - sync_project.created_at
+            sync_project.elapsed_time_seconds = int(delta.total_seconds())
         sync_db.commit()
 
         # Reload thông tin project từ database async
