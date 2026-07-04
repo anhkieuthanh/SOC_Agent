@@ -787,7 +787,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
                               </thead>
                               <tbody>
                                 {selectedCustomerDetail.projects.map((p: any) => (
-                                  <tr key={p.id} className="key-list-row clickable" onClick={() => onSelectProject(p.id)} style={{ cursor: 'pointer', textAlign: 'left', borderBottom: '1px solid var(--border-color)' }}>
+                                  <tr key={p.id} onClick={() => onSelectProject(p.id)} style={{ cursor: 'pointer', textAlign: 'left', borderBottom: '1px solid var(--border-color)', transition: 'background 0.15s ease' }} onMouseEnter={e => (e.currentTarget.style.background = 'rgba(99,102,241,0.04)')} onMouseLeave={e => (e.currentTarget.style.background = '')}>
                                     <td style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</td>
                                     <td style={{ padding: '12px 16px' }}>
                                       <span className={`badge badge-${p.status === 'COMPLETED' ? 'success' : p.status === 'PROCESSING' ? 'warning' : p.status === 'REVIEWING' ? 'warning' : 'danger'}`}>
