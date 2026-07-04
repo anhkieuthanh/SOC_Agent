@@ -5,6 +5,7 @@ import uuid
 from datetime import datetime
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update, delete
 from pydantic import BaseModel
@@ -821,5 +822,74 @@ async def delete_project(project_id: str, db: AsyncSession = Depends(get_db)):
     await db.commit()
 
     return {"status": "deleted", "message": "Xóa dự án thầu thành công"}
+
+
+@router.get("/api/projects/{project_id}/download/result")
+async def download_project_result(project_id: str, db: AsyncSession = Depends(get_db)):
+    """Tải trực tiếp tệp tin kết quả thầu (Word/Excel) đã ghi đè in-place."""
+    try:
+        proj_uuid = uuid.UUID(project_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid project UUID format")
+
+    result = await db.execute(select(Project).filter(Project.id == proj_uuid))
+    project = result.scalars().first()
+    if not project or not project.result_file_minio_path:
+        raise HTTPException(status_code=404, detail="File result not found or project not finalized")
+
+    storage = MinIOStorage(
+        endpoint_url=f"http://{os.getenv('MINIO_ENDPOINT', '127.0.0.1:9000')}",
+        access_key=os.getenv("MINIO_ACCESS_KEY", "minioadmin"),
+        secret_key=os.getenv("MINIO_SECRET_KEY", "minioadmin"),
+        secure=False
+    )
+
+    parts = project.result_file_minio_path.split("/", 1)
+    bucket = parts[0]
+    key = parts[1]
+
+    file_bytes = storage.download_file(bucket, key)
+    _, ext = os.path.splitext(key)
+    safe_proj_name = re.sub(r'[^a-zA-Z0-9_\- ]+', '_', project.name)
+
+    return StreamingResponse(
+        io.BytesIO(file_bytes),
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f"attachment; filename={safe_proj_name}{ext}"}
+    )
+
+
+@router.get("/api/projects/{project_id}/download/zip")
+async def download_project_zip(project_id: str, db: AsyncSession = Depends(get_db)):
+    """Tải trực tiếp tệp tin ZIP chứa file đáp án và các tài liệu hãng tham chiếu."""
+    try:
+        proj_uuid = uuid.UUID(project_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid project UUID format")
+
+    result = await db.execute(select(Project).filter(Project.id == proj_uuid))
+    project = result.scalars().first()
+    if not project or not project.zip_file_minio_path:
+        raise HTTPException(status_code=404, detail="ZIP file not found or project not finalized")
+
+    storage = MinIOStorage(
+        endpoint_url=f"http://{os.getenv('MINIO_ENDPOINT', '127.0.0.1:9000')}",
+        access_key=os.getenv("MINIO_ACCESS_KEY", "minioadmin"),
+        secret_key=os.getenv("MINIO_SECRET_KEY", "minioadmin"),
+        secure=False
+    )
+
+    parts = project.zip_file_minio_path.split("/", 1)
+    bucket = parts[0]
+    key = parts[1]
+
+    file_bytes = storage.download_file(bucket, key)
+    safe_proj_name = re.sub(r'[^a-zA-Z0-9_\- ]+', '_', project.name)
+
+    return StreamingResponse(
+        io.BytesIO(file_bytes),
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename={safe_proj_name}_references.zip"}
+    )
 
 

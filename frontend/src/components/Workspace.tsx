@@ -904,7 +904,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
 
           {project?.result_file_minio_path && (
             <a 
-              href={`http://localhost:9000/${project.result_file_minio_path}`}
+              href={`http://localhost:8000/api/projects/${projectId}/download/result`}
               download
               className="btn btn-primary"
               target="_blank"
@@ -917,7 +917,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
 
           {project?.zip_file_minio_path && (
             <a 
-              href={`http://localhost:9000/${project.zip_file_minio_path}`}
+              href={`http://localhost:8000/api/projects/${projectId}/download/zip`}
               download
               className="btn btn-secondary"
               target="_blank"
