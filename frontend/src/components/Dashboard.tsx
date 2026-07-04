@@ -770,26 +770,32 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
                               Khách hàng này chưa có dự án thầu nào.
                             </div>
                           ) : (
-                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', tableLayout: 'fixed' }}>
+                              <colgroup>
+                                <col style={{ width: '40%' }} />
+                                <col style={{ width: '18%' }} />
+                                <col style={{ width: '22%' }} />
+                                <col style={{ width: '20%' }} />
+                              </colgroup>
                               <thead>
-                                <tr style={{ borderBottom: '1px solid var(--border-color)', background: 'rgba(0,0,0,0.01)', textAlign: 'left' }}>
-                                  <th style={{ padding: '12px 16px', color: 'var(--text-secondary)', fontWeight: 600 }}>Tên Dự Án</th>
-                                  <th style={{ padding: '12px 16px', color: 'var(--text-secondary)', fontWeight: 600 }}>Trạng Thái</th>
-                                  <th style={{ padding: '12px 16px', color: 'var(--text-secondary)', fontWeight: 600 }}>Ngày Tạo</th>
-                                  <th style={{ padding: '12px 16px', color: 'var(--text-secondary)', fontWeight: 600 }}>Chi Phí API</th>
+                                <tr style={{ borderBottom: '1px solid var(--border-color)', background: 'rgba(0,0,0,0.02)', textAlign: 'left' }}>
+                                  <th style={{ padding: '10px 16px', color: 'var(--text-secondary)', fontWeight: 600, fontSize: '0.6875rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Tên Dự Án</th>
+                                  <th style={{ padding: '10px 16px', color: 'var(--text-secondary)', fontWeight: 600, fontSize: '0.6875rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Trạng Thái</th>
+                                  <th style={{ padding: '10px 16px', color: 'var(--text-secondary)', fontWeight: 600, fontSize: '0.6875rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Ngày Tạo</th>
+                                  <th style={{ padding: '10px 16px', color: 'var(--text-secondary)', fontWeight: 600, fontSize: '0.6875rem', textTransform: 'uppercase', letterSpacing: '0.04em', textAlign: 'right' }}>Chi Phí API</th>
                                 </tr>
                               </thead>
                               <tbody>
                                 {selectedCustomerDetail.projects.map((p: any) => (
-                                  <tr key={p.id} className="key-list-row clickable" onClick={() => onSelectProject(p.id)} style={{ cursor: 'pointer', textAlign: 'left' }}>
-                                    <td style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--primary)' }}>{p.name}</td>
+                                  <tr key={p.id} className="key-list-row clickable" onClick={() => onSelectProject(p.id)} style={{ cursor: 'pointer', textAlign: 'left', borderBottom: '1px solid var(--border-color)' }}>
+                                    <td style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</td>
                                     <td style={{ padding: '12px 16px' }}>
-                                      <span className={`badge badge-${p.status === 'COMPLETED' ? 'success' : p.status === 'PROCESSING' ? 'warning' : 'danger'}`}>
+                                      <span className={`badge badge-${p.status === 'COMPLETED' ? 'success' : p.status === 'PROCESSING' ? 'warning' : p.status === 'REVIEWING' ? 'warning' : 'danger'}`}>
                                         {p.status}
                                       </span>
                                     </td>
                                     <td style={{ padding: '12px 16px', color: 'var(--text-secondary)' }}>{new Date(p.created_at).toLocaleDateString('vi-VN')}</td>
-                                    <td style={{ padding: '12px 16px', color: 'var(--text-secondary)' }}>${p.api_cost.toFixed(4)}</td>
+                                    <td style={{ padding: '12px 16px', color: 'var(--text-secondary)', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>${p.api_cost.toFixed(4)}</td>
                                   </tr>
                                 ))}
                               </tbody>
@@ -803,22 +809,27 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
                               Chưa có tài liệu hay tri thức nào được học cho khách hàng này.
                             </div>
                           ) : (
-                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', tableLayout: 'fixed' }}>
+                              <colgroup>
+                                <col style={{ width: '35%' }} />
+                                <col style={{ width: '20%' }} />
+                                <col style={{ width: '45%' }} />
+                              </colgroup>
                               <thead>
-                                <tr style={{ borderBottom: '1px solid var(--border-color)', background: 'rgba(0,0,0,0.01)', textAlign: 'left' }}>
-                                  <th style={{ padding: '12px 16px', color: 'var(--text-secondary)', fontWeight: 600 }}>Tên Tài Liệu (ID)</th>
-                                  <th style={{ padding: '12px 16px', color: 'var(--text-secondary)', fontWeight: 600 }}>Độ Dài Câu (Fact Count)</th>
-                                  <th style={{ padding: '12px 16px', color: 'var(--text-secondary)', fontWeight: 600 }}>Nội dung Xem Trước</th>
+                                <tr style={{ borderBottom: '1px solid var(--border-color)', background: 'rgba(0,0,0,0.02)', textAlign: 'left' }}>
+                                  <th style={{ padding: '10px 16px', color: 'var(--text-secondary)', fontWeight: 600, fontSize: '0.6875rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Tên Tài Liệu (ID)</th>
+                                  <th style={{ padding: '10px 16px', color: 'var(--text-secondary)', fontWeight: 600, fontSize: '0.6875rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Số Facts</th>
+                                  <th style={{ padding: '10px 16px', color: 'var(--text-secondary)', fontWeight: 600, fontSize: '0.6875rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Nội dung Xem Trước</th>
                                 </tr>
                               </thead>
                               <tbody>
                                 {selectedCustomerDetail.documents.map((doc: any) => (
                                   <tr key={doc.id} style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left' }}>
-                                    <td style={{ padding: '12px 16px', fontWeight: 500, color: 'var(--text-primary)', wordBreak: 'break-all' }}>{doc.id}</td>
+                                    <td style={{ padding: '12px 16px', fontWeight: 500, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{doc.id}</td>
                                     <td style={{ padding: '12px 16px' }}>
                                       <span className="badge badge-success">{doc.memory_unit_count} facts</span>
                                     </td>
-                                    <td style={{ padding: '12px 16px', color: 'var(--text-secondary)', maxWidth: '300px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={doc.original_text_preview}>
+                                    <td style={{ padding: '12px 16px', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={doc.original_text_preview}>
                                       {doc.original_text_preview}
                                     </td>
                                   </tr>
