@@ -916,14 +916,17 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
             
             <div className="modal-body">
               <div className="requirement-context">
-                <strong>Yêu cầu thầu:</strong>
+                <strong>Yêu cầu thầu</strong>
                 <p>{showHistoryReq.requirement_text}</p>
               </div>
 
               <div className="history-timeline">
                 <div className="timeline-item current">
-                  <div className="timeline-badge current">Hiện tại (V{showHistoryReq.current_version})</div>
+                  <div className="timeline-dot" />
                   <div className="timeline-content">
+                    <div className="timeline-version-label">
+                      Phiên bản hiện tại (V{showHistoryReq.current_version})
+                    </div>
                     <span className={`badge ${
                       showHistoryReq.compliance_status === 'YES' || showHistoryReq.compliance_status === 'APPROVED' ? 'badge-success' :
                       showHistoryReq.compliance_status === 'NO' ? 'badge-danger' : 'badge-warning'
@@ -936,16 +939,19 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
 
                 {loadingHistory ? (
                   <div className="history-loading">
-                    <RefreshCw size={24} className="spin text-muted" />
-                    <p>Đang tải lịch sử phiên bản...</p>
+                    <RefreshCw size={20} className="spin text-muted" />
+                    <span>Đang tải lịch sử phiên bản…</span>
                   </div>
                 ) : historyLogs.length === 0 ? (
                   <p className="no-history-text">Không có lịch sử chỉnh sửa trước đó cho yêu cầu này.</p>
                 ) : (
                   historyLogs.map((log) => (
                     <div key={log.id} className="timeline-item">
-                      <div className="timeline-badge">Phiên bản {log.version_number}</div>
+                      <div className="timeline-dot" />
                       <div className="timeline-content">
+                        <div className="timeline-version-label">
+                          Phiên bản {log.version_number}
+                        </div>
                         <div className="timeline-meta">
                           <span className={`badge ${
                             log.compliance_status === 'YES' || log.compliance_status === 'APPROVED' ? 'badge-success' :
@@ -953,7 +959,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
                           }`}>
                             {log.compliance_status}
                           </span>
-                          <span className="log-user">Cập nhật bởi: {log.updated_by}</span>
+                          <span className="log-user">{log.updated_by}</span>
                           <span className="log-time">{new Date(log.updated_at).toLocaleString('vi-VN')}</span>
                         </div>
                         <p className="response-preview">{log.response_text}</p>
@@ -961,7 +967,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
                           className="btn btn-secondary rollback-btn"
                           onClick={() => handleRollback(showHistoryReq.id, log.version_number)}
                         >
-                          <RefreshCw size={12} /> Khôi phục về bản này
+                          <RefreshCw size={11} /> Khôi phục
                         </button>
                       </div>
                     </div>

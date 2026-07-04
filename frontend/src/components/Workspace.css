@@ -732,90 +732,121 @@
 }
 
 /* History Modal layout */
+.history-modal {
+  max-width: 640px;
+}
+
 .requirement-context {
-  background: rgba(0, 0, 0, 0.02);
-  border: 1px solid var(--border-color);
+  background: rgba(99, 102, 241, 0.04);
+  border: 1px solid rgba(99, 102, 241, 0.12);
   border-radius: 8px;
-  padding: 16px;
-  margin-bottom: 24px;
-  font-size: 0.875rem;
+  padding: 14px 16px;
+  margin-bottom: 20px;
 }
 
 .requirement-context strong {
   display: block;
   color: var(--text-secondary);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
   margin-bottom: 6px;
 }
 
 .requirement-context p {
   color: var(--text-primary);
-  line-height: 1.5;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  margin: 0;
 }
 
 .history-timeline {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 0;
   position: relative;
-  padding-left: 20px;
-}
-
-.history-timeline::before {
-  content: '';
-  position: absolute;
-  left: 6px;
-  top: 10px;
-  bottom: 10px;
-  width: 2px;
-  background: var(--border-color);
+  padding-left: 0;
 }
 
 .timeline-item {
   position: relative;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  gap: 12px;
+  padding: 0 0 20px 0;
 }
 
-.timeline-badge {
+.timeline-item:last-child {
+  padding-bottom: 0;
+}
+
+/* Vertical connector line — runs through the dot column */
+.timeline-item::before {
+  content: '';
   position: absolute;
-  left: -20px;
-  top: 2px;
-  transform: translateX(-50%);
+  left: 5px;
+  top: 16px;
+  bottom: 0;
+  width: 1.5px;
+  background: var(--border-color);
+}
+
+.timeline-item:last-child::before {
+  display: none;
+}
+
+/* The dot on the timeline */
+.timeline-dot {
+  position: relative;
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
   background: var(--bg-app);
-  border: 1px solid var(--border-color);
-  color: var(--text-secondary);
-  font-size: 0.6875rem;
-  font-weight: 600;
-  padding: 2px 6px;
-  border-radius: 10px;
+  border: 2px solid var(--border-color);
+  margin-top: 4px;
   z-index: 2;
 }
 
-.timeline-badge.current {
-  background: var(--primary-glow);
+.timeline-item.current .timeline-dot {
   border-color: var(--primary);
-  color: var(--text-primary);
+  background: var(--primary);
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15);
 }
 
 .timeline-content {
-  background: rgba(255, 255, 255, 0.02);
+  flex: 1;
+  min-width: 0;
+  background: rgba(0, 0, 0, 0.015);
   border: 1px solid var(--border-color);
   border-radius: 8px;
-  padding: 14px;
-  margin-left: 24px;
+  padding: 12px 14px;
 }
 
 .timeline-item.current .timeline-content {
-  border-color: rgba(99, 102, 241, 0.3);
+  border-color: rgba(99, 102, 241, 0.25);
   background: rgba(99, 102, 241, 0.03);
+}
+
+.timeline-version-label {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.timeline-item.current .timeline-version-label {
+  color: var(--primary);
 }
 
 .timeline-meta {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 10px;
   font-size: 0.75rem;
   color: var(--text-muted);
   margin-bottom: 8px;
@@ -827,34 +858,36 @@
 }
 
 .response-preview {
-  font-size: 0.875rem;
-  line-height: 1.5;
+  font-size: 0.8125rem;
+  line-height: 1.55;
   color: var(--text-primary);
-  margin-bottom: 10px;
+  margin: 0 0 8px 0;
 }
 
 .rollback-btn {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 0.75rem;
-  padding: 6px 12px;
+  gap: 5px;
+  font-size: 0.6875rem;
+  padding: 4px 10px;
+  margin-top: 4px;
 }
 
 .history-loading {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
-  padding: 20px 0;
+  gap: 10px;
+  padding: 24px 0;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
 }
 
 .no-history-text {
   text-align: center;
   color: var(--text-muted);
-  font-style: italic;
-  padding: 20px 0;
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
+  padding: 16px 0 4px 0;
 }
 
 /* Finalize Warning Modal */
