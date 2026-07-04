@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ArrowLeft, Send, Check, X, Download, AlertCircle, RefreshCw, FileText, Bot, User, FileCheck2, Search, History, Upload, Edit3, Square } from 'lucide-react';
+import { ArrowLeft, Check, X, Download, AlertCircle, RefreshCw, FileText, FileCheck2, Search, History, Upload, Edit3, Square, MessageSquare } from 'lucide-react';
 import { List } from 'react-window';
 import './Workspace.css';
 
@@ -35,6 +35,7 @@ interface Project {
   rfp_original_filename: string | null;
   result_file_minio_path: string | null;
   zip_file_minio_path: string | null;
+  target_vendor: string | null;
 }
 
 interface WorkspaceProps {
@@ -42,12 +43,7 @@ interface WorkspaceProps {
   onBack: () => void;
 }
 
-interface ChatMessage {
-  id: string;
-  sender: 'user' | 'assistant';
-  text: string;
-  timestamp: Date;
-}
+
 
 interface RequirementRowProps {
   requirements: Requirement[];
@@ -56,6 +52,15 @@ interface RequirementRowProps {
   selectedIds: Set<string>;
   onToggleSelect: (id: string) => void;
   onShowHistory: (req: Requirement) => void;
+  editingRequirementId: string | null;
+  onDoubleClickRow: (req: Requirement) => void;
+  onSaveEdit: (id: string, compliance: string, response: string) => void;
+  onCancelEdit: () => void;
+  editComplianceStatus: string;
+  setEditComplianceStatus: (val: string) => void;
+  editResponseText: string;
+  setEditResponseText: (val: string) => void;
+  onOpenCommentModal: (req: Requirement) => void;
 }
 
 // Standalone virtualized Row component for react-window v2
@@ -67,13 +72,23 @@ const RequirementRow = ({
   onReject,
   selectedIds,
   onToggleSelect,
-  onShowHistory
+  onShowHistory,
+  editingRequirementId,
+  onDoubleClickRow,
+  onSaveEdit,
+  onCancelEdit,
+  editComplianceStatus,
+  setEditComplianceStatus,
+  editResponseText,
+  setEditResponseText,
+  onOpenCommentModal
 }: {
   index: number;
   style: React.CSSProperties;
 } & RequirementRowProps) => {
   const req = requirements[index];
   if (!req) return null;
+  const isEditing = req.id === editingRequirementId;
   const isPending = req.approval_status === 'PENDING';
   const isApproved = req.approval_status === 'APPROVED';
   const isSelected = selectedIds.has(req.id);
@@ -81,10 +96,15 @@ const RequirementRow = ({
   return (
     <div 
       style={style} 
-      className={`table-row-item ${isPending ? 'row-pending' : ''} ${isApproved ? 'row-approved' : ''} ${isSelected ? 'row-selected' : ''}`}
+      className={`table-row-item ${isPending ? 'row-pending' : ''} ${isApproved ? 'row-approved' : ''} ${isSelected ? 'row-selected' : ''} ${isEditing ? 'row-editing' : ''}`}
+      onDoubleClick={() => {
+        if (!isEditing) {
+          onDoubleClickRow(req);
+        }
+      }}
     >
       <div className="col-select">
-        {isPending ? (
+        {isPending && !isEditing ? (
           <input 
             type="checkbox" 
             checked={isSelected} 
@@ -98,42 +118,103 @@ const RequirementRow = ({
       <div className="col-idx">{req.row_index}</div>
       <div className="col-text" title={req.requirement_text}>{req.requirement_text}</div>
       <div className="col-status">
-        <span className={`badge ${
-          req.compliance_status === 'YES' ? 'badge-success' :
-          req.compliance_status === 'NO' ? 'badge-danger' :
-          req.compliance_status === 'PARTIAL' ? 'badge-warning' : 'badge-neutral'
-        }`}>
-          {getComplianceLabel(req.compliance_status)}
-        </span>
+        {isEditing ? (
+          <select
+            value={editComplianceStatus}
+            onChange={(e) => setEditComplianceStatus(e.target.value)}
+            className="form-input edit-select"
+            style={{ fontSize: '12px', padding: '4px 8px', background: 'var(--neutral-bg)', border: '1px solid var(--border-color)', borderRadius: '4px', color: 'var(--text-primary)' }}
+          >
+            <option value="YES">Đáp ứng</option>
+            <option value="PARTIAL">Đáp ứng 1 phần</option>
+            <option value="NO">Không đáp ứng</option>
+          </select>
+        ) : (
+          <span className={`badge ${
+            req.compliance_status === 'YES' ? 'badge-success' :
+            req.compliance_status === 'NO' ? 'badge-danger' :
+            req.compliance_status === 'PARTIAL' ? 'badge-warning' : 'badge-neutral'
+          }`}>
+            {getComplianceLabel(req.compliance_status)}
+          </span>
+        )}
       </div>
-      <div className="col-resp" title={req.response_text || ''}>{req.response_text || '—'}</div>
+      <div className="col-resp" title={req.response_text || ''}>
+        {isEditing ? (
+          <input
+            type="text"
+            value={editResponseText}
+            onChange={(e) => setEditResponseText(e.target.value)}
+            className="form-input edit-input"
+            style={{ width: '90%', fontSize: '13px', padding: '4px 8px', background: 'var(--neutral-bg)', border: '1px solid var(--border-color)', borderRadius: '4px', color: 'var(--text-primary)' }}
+            autoFocus
+          />
+        ) : (
+          req.response_text || '—'
+        )}
+      </div>
       <div className="col-actions">
         <div className="action-buttons">
-          {isPending && (
+          {isEditing ? (
             <>
               <button 
-                className="action-btn approve" 
-                onClick={() => onApprove(req.id)}
-                title="Phê duyệt đáp án"
+                className="btn btn-primary"
+                style={{ padding: '2px 8px', fontSize: '11px', height: 'auto' }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSaveEdit(req.id, editComplianceStatus, editResponseText);
+                }}
               >
-                <Check size={14} />
+                Lưu
               </button>
               <button 
-                className="action-btn reject" 
-                onClick={() => onReject(req.id)}
-                title="Từ chối, quay lại bản cũ"
+                className="btn btn-secondary"
+                style={{ padding: '2px 8px', fontSize: '11px', height: 'auto' }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCancelEdit();
+                }}
               >
-                <X size={14} />
+                Hủy
+              </button>
+            </>
+          ) : (
+            <>
+              {isPending && (
+                <>
+                  <button 
+                    className="action-btn approve" 
+                    onClick={() => onApprove(req.id)}
+                    title="Phê duyệt đáp án"
+                  >
+                    <Check size={14} />
+                  </button>
+                  <button 
+                    className="action-btn reject" 
+                    onClick={() => onReject(req.id)}
+                    title="Từ chối, quay lại bản cũ"
+                  >
+                    <X size={14} />
+                  </button>
+                </>
+              )}
+              <button 
+                className="action-btn comment" 
+                onClick={(e) => { e.stopPropagation(); onOpenCommentModal(req); }}
+                title="Đóng góp tri thức vào bộ nhớ AI"
+                style={{ color: 'var(--primary)', background: 'none', border: 'none', cursor: 'pointer', padding: '4px' }}
+              >
+                <MessageSquare size={14} />
+              </button>
+              <button 
+                className="action-btn history" 
+                onClick={() => onShowHistory(req)}
+                title="Lịch sử phiên bản"
+              >
+                <History size={14} />
               </button>
             </>
           )}
-          <button 
-            className="action-btn history" 
-            onClick={() => onShowHistory(req)}
-            title="Lịch sử phiên bản"
-          >
-            <History size={14} />
-          </button>
         </div>
       </div>
     </div>
@@ -146,19 +227,6 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Chatbot states
-  const [chatInput, setChatInput] = useState('');
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
-    {
-      id: 'welcome',
-      sender: 'assistant',
-      text: 'Xin chào! Tôi là Trợ lý thầu AI. Bạn có thể duyệt câu trả lời ở bảng bên phải hoặc nhập lệnh chat để tôi sửa đổi, ví dụ: "Sửa dòng 1 thành NO - Không hỗ trợ SSO tại thời điểm hiện tại".',
-      timestamp: new Date(),
-    },
-  ]);
-  const [chatLoading, setChatLoading] = useState(false);
-  const [activeLeftTab, setActiveLeftTab] = useState<'chatbot' | 'customer'>('chatbot');
-  const [customerDetails, setCustomerDetails] = useState<any>(null);
 
   // Resilience states
   const [connectionStatus, setConnectionStatus] = useState<'websocket' | 'polling' | 'connecting'>('connecting');
@@ -186,9 +254,20 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
   const [showRenameModal, setShowRenameModal] = useState(false);
   const [renameName, setRenameName] = useState('');
 
+  // Inline edit states
+  const [editingRequirementId, setEditingRequirementId] = useState<string | null>(null);
+  const [editComplianceStatus, setEditComplianceStatus] = useState<string>('YES');
+  const [editResponseText, setEditResponseText] = useState<string>('');
+
+  // Comment & Knowledge Contribution states
+  const [commentModalReq, setCommentModalReq] = useState<Requirement | null>(null);
+  const [commentText, setCommentText] = useState('');
+  const [commentTargetBank, setCommentTargetBank] = useState<'customer' | 'vendor' | 'experience'>('customer');
+  const [submittingComment, setSubmittingComment] = useState(false);
+
   const socketRef = useRef<WebSocket | null>(null);
   const pollingIntervalRef = useRef<number | null>(null);
-  const chatEndRef = useRef<HTMLDivElement | null>(null);
+
 
   // Fetch initial data
   const fetchData = async () => {
@@ -201,15 +280,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
       const projData = await projRes.json();
       setProject(projData);
 
-      try {
-        const custRes = await fetch(`http://localhost:8000/api/customers/${projData.customer_id}`);
-        if (custRes.ok) {
-          const custData = await custRes.json();
-          setCustomerDetails(custData);
-        }
-      } catch (custErr) {
-        console.error('Lỗi khi tải thông tin khách hàng:', custErr);
-      }
+
 
       const reqRes = await fetch(`http://localhost:8000/api/projects/${projectId}/requirements`);
       if (!reqRes.ok) throw new Error('Không thể tải danh sách yêu cầu thầu');
@@ -392,9 +463,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
     };
   }, [projectId]);
 
-  useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [chatMessages]);
+
 
   // Filter requirements based on search and status tabs
   const filteredRequirements = requirements.filter((req) => {
@@ -421,6 +490,71 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
       }
       return next;
     });
+  };
+
+  const handleDoubleClickRow = (req: Requirement) => {
+    setEditingRequirementId(req.id);
+    setEditComplianceStatus(req.compliance_status || 'YES');
+    setEditResponseText(req.response_text || '');
+  };
+
+  const handleSaveEdit = async (id: string, compliance: string, response: string) => {
+    try {
+      const res = await fetch(`http://localhost:8000/api/requirements/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          compliance_status: compliance,
+          response_text: response
+        })
+      });
+      if (!res.ok) throw new Error('Không thể cập nhật yêu cầu');
+      const updatedReq = await res.json();
+      
+      setRequirements((prev) => 
+        prev.map((r) => r.id === id ? updatedReq : r)
+      );
+      setEditingRequirementId(null);
+    } catch (err: any) {
+      alert(err.message || 'Lỗi khi cập nhật');
+    }
+  };
+
+  const handleCancelEdit = () => {
+    setEditingRequirementId(null);
+  };
+
+  const handleOpenCommentModal = (req: Requirement) => {
+    setCommentModalReq(req);
+    setCommentText('');
+    setCommentTargetBank('customer');
+  };
+
+  const handleSubmitComment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!commentModalReq || !commentText.trim() || submittingComment) return;
+    try {
+      setSubmittingComment(true);
+      const res = await fetch(`http://localhost:8000/api/requirements/${commentModalReq.id}/contribute-knowledge`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          comment_text: commentText.trim(),
+          target_bank: commentTargetBank
+        })
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.detail || 'Không thể đóng góp tri thức');
+      }
+      alert('Đóng góp tri thức thành công vào bộ nhớ Hindsight!');
+      setCommentModalReq(null);
+      setCommentText('');
+    } catch (err: any) {
+      alert(err.message || 'Lỗi xảy ra');
+    } finally {
+      setSubmittingComment(false);
+    }
   };
 
   const handleToggleSelectAll = (filteredReqs: Requirement[]) => {
@@ -552,61 +686,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
     }
   };
 
-  const handleSendChat = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!chatInput.trim() || chatLoading) return;
 
-    const userMessageText = chatInput;
-    setChatInput('');
-    setChatLoading(true);
-
-    const userMsg: ChatMessage = {
-      id: Math.random().toString(),
-      sender: 'user',
-      text: userMessageText,
-      timestamp: new Date(),
-    };
-    setChatMessages((prev) => [...prev, userMsg]);
-
-    try {
-      const response = await fetch(`http://localhost:8000/api/projects/${projectId}/chat`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ message: userMessageText }),
-      });
-
-      if (!response.ok) throw new Error('Không thể gửi tin nhắn.');
-      const data = await response.json();
-
-      const botMsg: ChatMessage = {
-        id: Math.random().toString(),
-        sender: 'assistant',
-        text: data.message,
-        timestamp: new Date(),
-      };
-      setChatMessages((prev) => [...prev, botMsg]);
-
-      if (data.success) {
-        const reqRes = await fetch(`http://localhost:8000/api/projects/${projectId}/requirements`);
-        if (reqRes.ok) {
-          const reqData = await reqRes.json();
-          setRequirements(reqData);
-        }
-      }
-    } catch (err: any) {
-      const errorMsg: ChatMessage = {
-        id: Math.random().toString(),
-        sender: 'assistant',
-        text: `Có lỗi xảy ra: ${err.message || 'Vui lòng kiểm tra lại kết nối.'}`,
-        timestamp: new Date(),
-      };
-      setChatMessages((prev) => [...prev, errorMsg]);
-    } finally {
-      setChatLoading(false);
-    }
-  };
 
   const handleFinalize = async () => {
     try {
@@ -752,126 +832,9 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
         )}
       </div>
 
-      {/* Workspace Split Screen Layout */}
-      <div className="workspace-split-layout">
-        {/* Nửa trái: Khung Chatbot tương tác & Khách hàng */}
-        <div className="chatbot-panel glass-card" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-          <div className="workspace-left-tabs" style={{ display: 'flex', gap: '12px', borderBottom: '1px solid var(--border-color)', marginBottom: '16px' }}>
-            <button 
-              type="button"
-              className={`workspace-left-tab ${activeLeftTab === 'customer' ? 'active' : ''}`}
-              onClick={() => setActiveLeftTab('customer')}
-              style={{ background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', padding: '10px 14px', fontFamily: 'var(--font-heading)', fontSize: '0.875rem', fontWeight: 600, color: activeLeftTab === 'customer' ? 'var(--primary)' : 'var(--text-secondary)', borderBottom: '2px solid', borderBottomColor: activeLeftTab === 'customer' ? 'var(--primary)' : 'transparent', transition: 'all 0.15s ease' }}
-            >
-              <User size={14} style={{ color: activeLeftTab === 'customer' ? 'var(--primary)' : 'inherit' }} />
-              <span>Khách hàng</span>
-            </button>
-            <button 
-              type="button"
-              className={`workspace-left-tab ${activeLeftTab === 'chatbot' ? 'active' : ''}`}
-              onClick={() => setActiveLeftTab('chatbot')}
-              style={{ background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', padding: '10px 14px', fontFamily: 'var(--font-heading)', fontSize: '0.875rem', fontWeight: 600, color: activeLeftTab === 'chatbot' ? 'var(--primary)' : 'var(--text-secondary)', borderBottom: '2px solid', borderBottomColor: activeLeftTab === 'chatbot' ? 'var(--primary)' : 'transparent', transition: 'all 0.15s ease' }}
-            >
-              <Bot size={14} style={{ color: activeLeftTab === 'chatbot' ? 'var(--primary)' : 'inherit' }} />
-              <span>Trợ Lý Thầu AI</span>
-            </button>
-          </div>
-          
-          {activeLeftTab === 'customer' ? (
-            <div className="customer-tab-content" style={{ display: 'flex', flexDirection: 'column', height: 'calc(100% - 60px)', overflow: 'hidden' }}>
-              <div className="customer-info-section" style={{ padding: '8px 4px 16px 4px', borderBottom: '1px solid rgba(255,255,255,0.05)', marginBottom: '16px' }}>
-                <h4 style={{ fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-primary)', margin: '0 0 8px 0' }}>
-                  {customerDetails?.name || project?.customer_name}
-                </h4>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span className="badge badge-info" style={{ fontSize: '11px', textTransform: 'lowercase', background: 'rgba(99, 102, 241, 0.08)', color: 'var(--primary)', border: '1px solid rgba(99, 102, 241, 0.15)', padding: '2px 8px', borderRadius: '4px' }}>
-                    {customerDetails?.hindsight_bank_id || `customer-${project?.customer_name.toLowerCase().replace(/[^a-z0-9]/g, '-')}`}
-                  </span>
-                  <span className="badge badge-neutral" style={{ fontSize: '11px', background: 'rgba(255, 255, 255, 0.04)', color: 'var(--text-secondary)', padding: '2px 8px', borderRadius: '4px' }}>
-                    {customerDetails?.projects?.length || 0} dự án thầu
-                  </span>
-                </div>
-              </div>
-              
-              <div className="customer-knowledge-section" style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-                <h5 style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-secondary)', margin: '0 0 12px 0', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <FileText size={14} style={{ color: 'var(--primary)' }} />
-                  <span>Tri Thức Đã Học ({customerDetails?.documents?.length || 0})</span>
-                </h5>
-                
-                <div className="customer-knowledge-list" style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px', paddingRight: '4px' }}>
-                  {!customerDetails || !customerDetails.documents || customerDetails.documents.length === 0 ? (
-                    <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>
-                      Chưa có tài liệu hay tri thức nào được học cho khách hàng này.
-                    </div>
-                  ) : (
-                    customerDetails.documents.map((doc: any) => (
-                      <div key={doc.id} className="knowledge-doc-card glass-card" style={{ padding: '12px', margin: '0', background: 'rgba(255,255,255,0.01)', border: '1px solid rgba(255,255,255,0.04)', borderRadius: '6px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
-                          <span style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '13px', wordBreak: 'break-all', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block', maxWidth: '75%' }} title={doc.id}>
-                            {doc.id}
-                          </span>
-                          <span className="badge badge-success" style={{ fontSize: '10px', padding: '2px 6px', background: 'rgba(16, 185, 129, 0.08)', color: 'var(--color-success)', border: '1px solid rgba(16, 185, 129, 0.15)', borderRadius: '4px' }}>
-                            {doc.memory_unit_count} facts
-                          </span>
-                        </div>
-                        <p style={{ margin: '0', color: 'var(--text-secondary)', fontSize: '12px', lineHeight: '1.4', overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical' }} title={doc.original_text_preview}>
-                          {doc.original_text_preview || 'Không có bản xem trước nội dung.'}
-                        </p>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100% - 60px)', overflow: 'hidden' }}>
-              <div className="chat-messages-container" style={{ flex: 1, overflowY: 'auto', marginBottom: '12px' }}>
-                {chatMessages.map((msg) => (
-                  <div key={msg.id} className={`chat-message ${msg.sender}`}>
-                    <div className="chat-bubble-avatar">
-                      {msg.sender === 'assistant' ? <Bot size={14} /> : <User size={14} />}
-                    </div>
-                    <div className="chat-bubble">
-                      <p>{msg.text}</p>
-                      <span className="chat-time">
-                        {msg.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-                {chatLoading && (
-                  <div className="chat-message assistant">
-                    <div className="chat-bubble-avatar">
-                      <Bot size={14} />
-                    </div>
-                    <div className="chat-bubble loading">
-                      <RefreshCw size={14} className="spin" />
-                      <span>AI đang phân tích yêu cầu...</span>
-                    </div>
-                  </div>
-                )}
-                <div ref={chatEndRef} />
-              </div>
-
-              <form onSubmit={handleSendChat} className="chat-input-form" style={{ marginTop: 'auto' }}>
-                <input 
-                  type="text" 
-                  className="chat-input-box" 
-                  placeholder='Nhập lệnh, ví dụ: "Sửa dòng 1 thành YES - Giải trình..."'
-                  value={chatInput}
-                  onChange={(e) => setChatInput(e.target.value)}
-                  disabled={chatLoading}
-                />
-                <button type="submit" className="chat-send-btn btn-primary" disabled={!chatInput.trim() || chatLoading}>
-                  <Send size={16} />
-                </button>
-              </form>
-            </div>
-          )}
-        </div>
-
-        {/* Nửa phải: Bảng yêu cầu thầu ảo hóa */}
+      {/* Workspace Split Layout */}
+      <div className="workspace-split-layout" style={{ gridTemplateColumns: '1fr' }}>
+        {/* Bảng yêu cầu thầu ảo hóa */}
         <div className="table-panel glass-card">
           <div className="panel-header">
             <FileText size={18} className="panel-header-icon" />
@@ -955,7 +918,16 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
                   onReject: handleReject,
                   selectedIds,
                   onToggleSelect: handleToggleSelect,
-                  onShowHistory: handleShowHistory
+                  onShowHistory: handleShowHistory,
+                  editingRequirementId,
+                  onDoubleClickRow: handleDoubleClickRow,
+                  onSaveEdit: handleSaveEdit,
+                  onCancelEdit: handleCancelEdit,
+                  editComplianceStatus,
+                  setEditComplianceStatus,
+                  editResponseText,
+                  setEditResponseText,
+                  onOpenCommentModal: handleOpenCommentModal
                 } as any}
                 style={{ height: 500, width: '100%' }}
               />
@@ -1216,6 +1188,69 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
                 </button>
                 <button type="submit" className="btn btn-primary finalize-action-btn" disabled={!renameName.trim()}>
                   Lưu thay đổi
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {commentModalReq && (
+        <div className="modal-backdrop">
+          <div className="modal-container finalize-modal glass-card" style={{ maxWidth: '520px' }}>
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <MessageSquare size={18} style={{ color: 'var(--primary)' }} />
+                <h3>Đóng Góp Tri Thức vào Hindsight</h3>
+              </div>
+              <button className="close-btn" onClick={() => setCommentModalReq(null)}>
+                <X size={18} />
+              </button>
+            </div>
+            
+            <form onSubmit={handleSubmitComment}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div style={{ background: 'rgba(255,255,255,0.02)', padding: '12px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '13px' }}>
+                  <strong style={{ color: 'var(--text-secondary)' }}>Yêu cầu gốc #{commentModalReq.row_index}:</strong>
+                  <p style={{ margin: '6px 0 0 0', color: 'var(--text-primary)', whiteSpace: 'pre-wrap' }}>{commentModalReq.requirement_text}</p>
+                </div>
+
+                <div className="form-group" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <label style={{ fontSize: '13px', fontWeight: 500, color: 'var(--text-secondary)' }}>Tri thức cần lưu trữ (Comment / Kinh nghiệm)</label>
+                  <textarea
+                    className="form-input"
+                    value={commentText}
+                    onChange={(e) => setCommentText(e.target.value)}
+                    style={{ width: '100%', height: '100px', padding: '10px', background: 'var(--neutral-bg)', border: '1px solid var(--border-color)', borderRadius: '6px', color: 'var(--text-primary)', fontSize: '13px', fontFamily: 'inherit', resize: 'vertical' }}
+                    placeholder="Nhập mẩu tri thức hoặc quy luật đáp ứng, ví dụ: 'Hãng Vertiv Liebert CRV4 tích hợp sẵn bơm xả nước ngưng, không cần mua thêm phụ kiện.'"
+                    autoFocus
+                    required
+                  />
+                </div>
+
+                <div className="form-group" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <label style={{ fontSize: '13px', fontWeight: 500, color: 'var(--text-secondary)' }}>Lưu vào bộ nhớ (Memory Bank)</label>
+                  <select
+                    className="form-input"
+                    value={commentTargetBank}
+                    onChange={(e) => setCommentTargetBank(e.target.value as any)}
+                    style={{ width: '100%', padding: '8px 12px', background: 'var(--neutral-bg)', border: '1px solid var(--border-color)', borderRadius: '6px', color: 'var(--text-primary)', fontSize: '13px' }}
+                  >
+                    <option value="customer">Khách hàng ({project?.customer_name})</option>
+                    {project?.target_vendor && (
+                      <option value="vendor">Hãng sản xuất ({project.target_vendor})</option>
+                    )}
+                    <option value="experience">Kinh nghiệm thầu chung (General)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="modal-footer" style={{ marginTop: '20px' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setCommentModalReq(null)}>
+                  Hủy bỏ
+                </button>
+                <button type="submit" className="btn btn-primary finalize-action-btn" disabled={!commentText.trim() || submittingComment}>
+                  {submittingComment ? 'Đang gửi...' : 'Đóng Góp Tri Thức'}
                 </button>
               </div>
             </form>

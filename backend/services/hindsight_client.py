@@ -95,6 +95,47 @@ class HindsightClient:
         except Exception as e:
             raise RuntimeError(f"Hindsight connection failed: {e}") from e
 
+    def add_memory(self, bank_id: str, content: str, document_id: str, metadata: dict) -> str:
+        """Thêm trực tiếp một mẩu tri thức (memory item) vào bank của Hindsight."""
+        try:
+            self.create_bank(bank_id)
+        except Exception:
+            pass
+
+        url = f"{self.base_url}/v1/default/banks/{bank_id}/memories"
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json"
+        }
+        payload = {
+            "items": [
+                {
+                    "content": content,
+                    "document_id": document_id,
+                    "timestamp": "unset",
+                    "metadata": metadata
+                }
+            ]
+        }
+        data_bytes = json.dumps(payload).encode('utf-8')
+        req = urllib.request.Request(
+            url,
+            data=data_bytes,
+            headers=headers,
+            method="POST"
+        )
+        try:
+            with urllib.request.urlopen(req) as response:
+                res_data = json.loads(response.read().decode('utf-8'))
+                if "ids" in res_data and res_data["ids"]:
+                    return res_data["ids"][0]
+                return document_id
+        except HTTPError as e:
+            error_msg = e.read().decode('utf-8')
+            raise RuntimeError(f"Hindsight add_memory failed with status {e.code}: {error_msg}") from e
+        except Exception as e:
+            raise RuntimeError(f"Hindsight connection failed: {e}") from e
+
     def delete_document(self, document_id: str, bank_id: str = "default") -> None:
         """Xóa tài liệu và các vector lưu trữ tương ứng khỏi Hindsight."""
         url = f"{self.base_url}/v1/default/banks/{bank_id}/documents/{document_id}"

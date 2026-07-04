@@ -76,6 +76,14 @@ class ChatResponse(BaseModel):
     success: bool
     message: str
 
+class RequirementUpdateRequest(BaseModel):
+    compliance_status: str
+    response_text: str
+
+class ContributeKnowledgeRequest(BaseModel):
+    comment_text: str
+    target_bank: str
+
 # --- API Endpoints ---
 
 @router.get("/api/projects", response_model=List[ProjectResponse])
@@ -668,6 +676,125 @@ async def rollback_requirement(requirement_id: str, payload: RollbackRequest, db
     await db.commit()
     await db.refresh(req)
     return req
+
+@router.patch("/api/requirements/{requirement_id}", response_model=RequirementResponse)
+async def update_requirement(
+    requirement_id: str, 
+    payload: RequirementUpdateRequest, 
+    db: AsyncSession = Depends(get_db)
+):
+    """Cập nhật trực tiếp trạng thái đáp ứng và giải trình của một yêu cầu thầu."""
+    try:
+        req_uuid = uuid.UUID(requirement_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid requirement UUID format")
+
+    result = await db.execute(select(ProjectRequirement).filter(ProjectRequirement.id == req_uuid))
+    req = result.scalars().first()
+    if not req:
+        raise HTTPException(status_code=404, detail="Requirement not found")
+
+    # 1. Lưu bản ghi cũ vào lịch sử
+    history = RequirementHistory(
+        requirement_id=req.id,
+        version_number=req.current_version,
+        compliance_status=req.compliance_status or "None",
+        approval_status=req.approval_status,
+        response_text=req.response_text or "",
+        updated_by="User (Manual Edit)"
+    )
+    db.add(history)
+
+    # 2. Cập nhật bản ghi mới
+    req.compliance_status = payload.compliance_status
+    req.response_text = payload.response_text
+    req.approval_status = "PENDING"  # Trở lại trạng thái chờ duyệt
+    req.current_version += 1
+
+    await db.commit()
+    await db.refresh(req)
+    return req
+
+
+@router.post("/api/requirements/{requirement_id}/contribute-knowledge")
+async def contribute_knowledge(
+    requirement_id: str,
+    payload: ContributeKnowledgeRequest,
+    db: AsyncSession = Depends(get_db)
+):
+    """Đóng góp ý kiến/comment của dòng yêu cầu thầu vào cơ sở tri thức Hindsight."""
+    try:
+        req_uuid = uuid.UUID(requirement_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid requirement UUID format")
+
+    result = await db.execute(
+        select(ProjectRequirement)
+        .options(joinedload(ProjectRequirement.project).joinedload(Project.customer))
+        .filter(ProjectRequirement.id == req_uuid)
+    )
+    req = result.scalars().first()
+    if not req:
+        raise HTTPException(status_code=404, detail="Requirement not found")
+
+    # Xác định bank_id dựa trên target_bank
+    from backend.services.hindsight_client import HindsightClient, get_bank_id_for_vendor
+    hindsight = HindsightClient()
+    
+    if payload.target_bank == 'customer':
+        if not req.project or not req.project.customer:
+            raise HTTPException(status_code=400, detail="Dự án không có khách hàng tương ứng")
+        from backend.api.customers import get_bank_id_for_customer
+        bank_id = get_bank_id_for_customer(req.project.customer.name)
+        source_desc = f"Khách hàng {req.project.customer.name}"
+    elif payload.target_bank == 'vendor':
+        if not req.project or not req.project.target_vendor:
+            raise HTTPException(status_code=400, detail="Dự án không chỉ định hãng sản xuất")
+        bank_id = get_bank_id_for_vendor(req.project.target_vendor)
+        source_desc = f"Hãng {req.project.target_vendor}"
+    else:
+        bank_id = "bank-experience"
+        source_desc = "Kinh nghiệm chung"
+
+    # Thêm tri thức vào Hindsight
+    doc_id = f"manual-contribution-{str(uuid.uuid4())[:8]}.md"
+    content = (
+        f"# Đóng góp tri thức thủ công\n"
+        f"**Yêu cầu thầu gốc:** {req.requirement_text}\n"
+        f"**Trạng thái đáp ứng:** {req.compliance_status}\n"
+        f"**Tri thức đóng góp:** {payload.comment_text}\n"
+        f"**Nguồn:** {source_desc}\n"
+    )
+    
+    metadata = {
+        "requirement_id": requirement_id,
+        "source": "manual_contribution",
+        "timestamp": datetime.utcnow().isoformat()
+    }
+    
+    try:
+        hindsight.add_memory(bank_id, content, doc_id, metadata)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Không thể đóng góp tri thức vào Hindsight: {str(e)}")
+
+    # Ghi nhận vào nhật ký kiểm toán hệ thống
+    from backend.database.models import SystemAuditLog
+    audit_log = SystemAuditLog(
+        event_type="KNOWLEDGE_CONTRIBUTED",
+        severity="INFO",
+        message=f"Kỹ sư đã đóng góp một tri thức mới vào bank '{bank_id}' từ dòng yêu cầu #{req.row_index}",
+        details={
+            "requirement_id": requirement_id,
+            "bank_id": bank_id,
+            "document_id": doc_id,
+            "content_preview": payload.comment_text[:200]
+        }
+    )
+    db.add(audit_log)
+    await db.commit()
+
+    return {"success": True, "message": f"Đã đóng góp tri thức thành công vào bank '{bank_id}'."}
+
 
 @router.get("/api/requirements/{requirement_id}/history", response_model=List[RequirementHistoryResponse])
 async def get_requirement_history(requirement_id: str, db: AsyncSession = Depends(get_db)):
