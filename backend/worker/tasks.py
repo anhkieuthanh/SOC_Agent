@@ -199,7 +199,13 @@ def process_rfp_task(project_id: str) -> None:
         responder = AIResponder(db=db, hindsight_client=hindsight)
 
         # 4. Lưu từng dòng vào CSDL kèm tọa độ và cập nhật tiến độ nguyên tử
+        is_stopped = False
         for idx, req_item in enumerate(requirements_data, start=1):
+            db.refresh(project)
+            if project.status == "STOPPED":
+                is_stopped = True
+                break
+
             requirement = ProjectRequirement(
                 project_id=project.id,
                 requirement_text=req_item["text"],
@@ -225,15 +231,16 @@ def process_rfp_task(project_id: str) -> None:
             )
             db.commit()
 
-        project.status = "REVIEWING"
-        db.commit()
+        if not is_stopped:
+            project.status = "REVIEWING"
+            db.commit()
 
     except Exception as e:
         db.rollback()
         try:
             proj_uuid = uuid.UUID(project_id) if isinstance(project_id, str) else project_id
             failed_project = db.query(Project).filter(Project.id == proj_uuid).first()
-            if failed_project:
+            if failed_project and failed_project.status != "STOPPED":
                 failed_project.status = "FAILED"
                 db.commit()
         except Exception:

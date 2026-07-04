@@ -100,6 +100,26 @@ async def get_project(project_id: str, db: AsyncSession = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Project not found")
     return project
 
+
+@router.get("/api/projects/{project_id}/progress")
+async def get_project_progress(project_id: str, db: AsyncSession = Depends(get_db)):
+    """Lấy thông tin tiến độ của dự án (trạng thái, dòng đã xử lý, tổng số dòng)."""
+    try:
+        proj_uuid = uuid.UUID(project_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid project UUID format")
+
+    result = await db.execute(select(Project).filter(Project.id == proj_uuid))
+    project = result.scalars().first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    return {
+        "status": project.status,
+        "processed_rows": project.processed_rows,
+        "total_rows": project.total_rows
+    }
+
 @router.post("/api/projects/preview")
 async def preview_project_file(
     file: UploadFile = File(...),
@@ -584,5 +604,99 @@ async def get_requirement_history(requirement_id: str, db: AsyncSession = Depend
         .order_by(RequirementHistory.version_number.desc())
     )
     return result.scalars().all()
+
+
+class ProjectRenameRequest(BaseModel):
+    name: str
+
+
+@router.post("/api/projects/{project_id}/stop", response_model=ProjectResponse)
+async def stop_project_processing(project_id: str, db: AsyncSession = Depends(get_db)):
+    """Dừng xử lý phân tích dự án thầu."""
+    try:
+        proj_uuid = uuid.UUID(project_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid project UUID format")
+
+    result = await db.execute(
+        select(Project)
+        .options(joinedload(Project.customer))
+        .filter(Project.id == proj_uuid)
+    )
+    project = result.scalars().first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    if project.status != "PROCESSING":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot stop project in status '{project.status}'"
+        )
+
+    project.status = "STOPPED"
+    await db.commit()
+    await db.refresh(project)
+    return project
+
+
+@router.patch("/api/projects/{project_id}/rename", response_model=ProjectResponse)
+async def rename_project(project_id: str, payload: ProjectRenameRequest, db: AsyncSession = Depends(get_db)):
+    """Sửa tên dự án thầu."""
+    try:
+        proj_uuid = uuid.UUID(project_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid project UUID format")
+
+    result = await db.execute(
+        select(Project)
+        .options(joinedload(Project.customer))
+        .filter(Project.id == proj_uuid)
+    )
+    project = result.scalars().first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    project.name = payload.name
+    await db.commit()
+    await db.refresh(project)
+    return project
+
+
+@router.delete("/api/projects/{project_id}")
+async def delete_project(project_id: str, db: AsyncSession = Depends(get_db)):
+    """Xóa dự án thầu và toàn bộ tài liệu liên quan."""
+    try:
+        proj_uuid = uuid.UUID(project_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid project UUID format")
+
+    result = await db.execute(select(Project).filter(Project.id == proj_uuid))
+    project = result.scalars().first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    # Xóa các tệp liên quan trong MinIO
+    try:
+        storage = MinIOStorage(
+            endpoint_url=f"http://{os.getenv('MINIO_ENDPOINT', '127.0.0.1:9000')}",
+            access_key=os.getenv("MINIO_ACCESS_KEY", "minioadmin"),
+            secret_key=os.getenv("MINIO_SECRET_KEY", "minioadmin"),
+            secure=False
+        )
+        for filepath in [project.rfp_file_minio_path, project.result_file_minio_path, project.zip_file_minio_path]:
+            if filepath and "/" in filepath:
+                bucket, key = filepath.split("/", 1)
+                try:
+                    storage.delete_file(bucket, key)
+                except Exception as file_err:
+                    print(f"Warning: Failed to delete file {filepath} from MinIO: {str(file_err)}")
+    except Exception as e:
+        print(f"Warning: Failed to clean up storage files: {str(e)}")
+
+    # Xóa bản ghi trong DB (sẽ tự động cascade delete các bản ghi con)
+    await db.delete(project)
+    await db.commit()
+
+    return {"status": "deleted", "message": "Xóa dự án thầu thành công"}
 
 

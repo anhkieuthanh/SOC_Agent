@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus, Briefcase, FileCheck, RefreshCw, DollarSign, Clock, FileText, Upload, AlertCircle, Settings, Key, Trash2, ChevronLeft, ChevronRight, ToggleLeft, ToggleRight, FolderOpen, Users } from 'lucide-react';
+import { Plus, Briefcase, FileCheck, RefreshCw, DollarSign, Clock, FileText, Upload, AlertCircle, Settings, Key, Trash2, Edit3, Square, ChevronLeft, ChevronRight, Eye, ToggleLeft, ToggleRight, FolderOpen, Users } from 'lucide-react';
 import { VendorPanel } from './VendorPanel';
 import './Dashboard.css';
 
@@ -50,6 +50,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
   // Modal states
   const [modalOpen, setModalOpen] = useState(false);
   const [projectName, setProjectName] = useState('');
+  const [customerName, setCustomerName] = useState('');
   const [targetVendor, setTargetVendor] = useState('');
   const [availableVendors, setAvailableVendors] = useState<string[]>([]);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -93,6 +94,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
 
   // Selected Customer ID for project creation wizard
   const [selectedProjectCustomerId, setSelectedProjectCustomerId] = useState<string>('');
+
+  // Project Rename and Stop State Hooks
+  const [renameProject, setRenameProject] = useState<any | null>(null);
+  const [renameName, setRenameName] = useState('');
 
   // LlamaParse Key settings states
   const [keys, setKeys] = useState<any[]>([]);
@@ -172,6 +177,64 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
       setError(err.message || 'An error occurred');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleStopProject = async (projectId: string) => {
+    if (!confirm('Bạn có chắc chắn muốn dừng xử lý dự án này?')) return;
+    try {
+      const response = await fetch(`http://localhost:8000/api/projects/${projectId}/stop`, {
+        method: 'POST'
+      });
+      if (!response.ok) {
+        const err = await response.json();
+        throw new Error(err.detail || 'Dừng xử lý thất bại');
+      }
+      await fetchProjects();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  const handleDeleteProject = async (projectId: string) => {
+    if (!confirm('Bạn có chắc chắn muốn xóa dự án này và toàn bộ dữ liệu đi kèm không? Hành động này không thể khôi phục.')) return;
+    try {
+      const response = await fetch(`http://localhost:8000/api/projects/${projectId}`, {
+        method: 'DELETE'
+      });
+      if (!response.ok) {
+        const err = await response.json();
+        throw new Error(err.detail || 'Xóa dự án thất bại');
+      }
+      await fetchProjects();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  const handleRenameClick = (project: any) => {
+    setRenameProject(project);
+    setRenameName(project.name);
+  };
+
+  const handleRenameSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renameName.trim() || !renameProject) return;
+    try {
+      const response = await fetch(`http://localhost:8000/api/projects/${renameProject.id}/rename`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: renameName.trim() })
+      });
+      if (!response.ok) {
+        const err = await response.json();
+        throw new Error(err.detail || 'Sửa tên dự án thất bại');
+      }
+      setRenameProject(null);
+      setRenameName('');
+      await fetchProjects();
+    } catch (err: any) {
+      alert(err.message);
     }
   };
 
@@ -517,7 +580,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
                 <div className="error-alert">
                   <AlertCircle size={20} />
                   <span>{error}</span>
-                  <button className="btn btn-secondary btn-icon" onClick={() => fetchProjects(true)} style={{ marginLeft: 'auto' }}>
+                  <button className="btn btn-secondary btn-icon" onClick={fetchProjects} style={{ marginLeft: 'auto' }}>
                     <RefreshCw size={14} />
                   </button>
                 </div>
@@ -552,16 +615,44 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
                         onClick={() => onSelectProject(project.id)}
                       >
                         <div className="project-card-header">
-                          <div>
-                            <h3 className="project-name">{project.name}</h3>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <h3 className="project-name" title={project.name}>{project.name}</h3>
                             <span className="project-client">Khách hàng: {project.customer_name}</span>
                           </div>
-                          <span className={`badge badge-${
-                            project.status === 'COMPLETED' ? 'success' : 
-                            project.status === 'PROCESSING' ? 'warning' : 'danger'
-                          }`}>
-                            {project.status}
-                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }} onClick={(e) => e.stopPropagation()}>
+                            <span className={`badge badge-${
+                              project.status === 'COMPLETED' ? 'success' : 
+                              project.status === 'PROCESSING' ? 'warning' : 
+                              project.status === 'STOPPED' ? 'neutral' : 'danger'
+                            }`}>
+                              {project.status === 'STOPPED' ? 'Đã dừng' : project.status}
+                            </span>
+                            <div className="project-card-actions">
+                              {project.status === 'PROCESSING' && (
+                                <button 
+                                  className="icon-btn stop-project" 
+                                  onClick={() => handleStopProject(project.id)} 
+                                  title="Dừng xử lý"
+                                >
+                                  <Square size={12} />
+                                </button>
+                              )}
+                              <button 
+                                className="icon-btn edit-project" 
+                                onClick={() => handleRenameClick(project)} 
+                                title="Sửa tên dự án"
+                              >
+                                <Edit3 size={12} />
+                              </button>
+                              <button 
+                                className="icon-btn delete-project" 
+                                onClick={() => handleDeleteProject(project.id)} 
+                                title="Xóa dự án"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            </div>
+                          </div>
                         </div>
 
                         <div className="project-progress-section">
@@ -1012,13 +1103,6 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
                 </div>
               )}
 
-              {submitError && (
-                <div className="error-alert" style={{ marginTop: '12px' }}>
-                  <AlertCircle size={16} />
-                  <span>{submitError}</span>
-                </div>
-              )}
-
               <div className="modal-actions" style={{ marginTop: '20px', borderTop: '1px solid rgba(0,0,0,0.05)', paddingTop: '20px' }}>
                 <button type="button" className="btn btn-secondary" onClick={() => { setModalOpen(false); setWizardStep(1); }}>Hủy</button>
                 {wizardStep === 2 ? (
@@ -1071,6 +1155,40 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={creatingCustomer || !newCustomerName.trim()}>
                   {creatingCustomer ? 'Đang tạo...' : 'Thêm khách hàng'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {renameProject && createPortal(
+        <div className="modal-backdrop">
+          <div className="modal-content glass-card animate-in" style={{ maxWidth: '480px' }}>
+            <h3 className="modal-title">
+              <Edit3 size={18} style={{ color: 'var(--primary)' }} />
+              Sửa tên dự án thầu
+            </h3>
+            <form onSubmit={handleRenameSubmit}>
+              <div className="form-group">
+                <label className="form-label">Tên dự án mới</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={renameName}
+                  onChange={e => setRenameName(e.target.value)}
+                  autoFocus
+                  required
+                />
+              </div>
+
+              <div className="modal-actions" style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px solid rgba(0,0,0,0.05)' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => { setRenameProject(null); setRenameName(''); }}>
+                  Hủy
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={!renameName.trim()}>
+                  Lưu thay đổi
                 </button>
               </div>
             </form>

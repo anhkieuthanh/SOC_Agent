@@ -169,6 +169,10 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
   // Safety confirm modal state
   const [showFinalizeModal, setShowFinalizeModal] = useState(false);
 
+  // Rename modal states inside Workspace
+  const [showRenameModal, setShowRenameModal] = useState(false);
+  const [renameName, setRenameName] = useState('');
+
   const socketRef = useRef<WebSocket | null>(null);
   const pollingIntervalRef = useRef<number | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -193,6 +197,53 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
       setError(err.message || 'Có lỗi xảy ra');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleStopProcessing = async () => {
+    if (!confirm('Bạn có chắc chắn muốn dừng xử lý dự án thầu này?')) return;
+    try {
+      const response = await fetch(`http://localhost:8000/api/projects/${projectId}/stop`, {
+        method: 'POST'
+      });
+      if (!response.ok) {
+        const err = await response.json();
+        throw new Error(err.detail || 'Dừng xử lý thất bại');
+      }
+      // Tải lại dữ liệu dự án ngay lập tức
+      const projRes = await fetch(`http://localhost:8000/api/projects/${projectId}`);
+      if (projRes.ok) {
+        const projData = await projRes.json();
+        setProject(projData);
+      }
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  const handleRenameProjectClick = () => {
+    if (!project) return;
+    setRenameName(project.name);
+    setShowRenameModal(true);
+  };
+
+  const handleRenameProjectSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renameName.trim() || !project) return;
+    try {
+      const response = await fetch(`http://localhost:8000/api/projects/${projectId}/rename`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: renameName.trim() })
+      });
+      if (!response.ok) {
+        const err = await response.json();
+        throw new Error(err.detail || 'Sửa tên dự án thất bại');
+      }
+      setProject((prev) => prev ? { ...prev, name: renameName.trim() } : null);
+      setShowRenameModal(false);
+    } catch (err: any) {
+      alert(err.message);
     }
   };
 
@@ -564,7 +615,17 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
             <ArrowLeft size={16} />
           </button>
           <div>
-            <h2 className="project-title">{project?.name}</h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <h2 className="project-title">{project?.name}</h2>
+              <button 
+                className="icon-btn" 
+                onClick={handleRenameProjectClick}
+                style={{ padding: '2px', background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+                title="Sửa tên dự án"
+              >
+                <Edit3 size={14} />
+              </button>
+            </div>
             <span className="project-sub">Khách hàng: {project?.customer_name}</span>
           </div>
         </div>
@@ -598,7 +659,16 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
                 <span className="topzone-meta">
                   Trạng thái: <span className={`topzone-status ${project.status.toLowerCase()}`}>{project.status}</span>
                   {project.status === 'PROCESSING' && (
-                    <> — Tiến độ: {project.processed_rows}/{project.total_rows} dòng</>
+                    <>
+                      <span> — Tiến độ: {project.processed_rows}/{project.total_rows} dòng</span>
+                      <button 
+                        className="btn btn-secondary stop-process-btn" 
+                        onClick={handleStopProcessing}
+                        style={{ marginLeft: '12px', padding: '3px 8px', fontSize: '11px', height: 'auto', display: 'inline-flex', alignItems: 'center', gap: '4px', verticalAlign: 'middle', background: 'rgba(220, 38, 38, 0.08)', borderColor: 'rgba(220, 38, 38, 0.2)', color: '#dc2626' }}
+                      >
+                        <Square size={10} /> Dừng xử lý
+                      </button>
+                    </>
                   )}
                 </span>
               </div>
@@ -959,6 +1029,48 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
                 Xác Nhận Chốt (Finalize)
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {showRenameModal && (
+        <div className="modal-backdrop">
+          <div className="modal-container finalize-modal glass-card" style={{ maxWidth: '480px' }}>
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <Edit3 size={18} style={{ color: 'var(--primary)' }} />
+                <h3>Sửa Tên Dự Án Thầu</h3>
+              </div>
+              <button className="close-btn" onClick={() => setShowRenameModal(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            
+            <form onSubmit={handleRenameProjectSubmit}>
+              <div className="modal-body">
+                <div className="form-group" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <label style={{ fontSize: '13px', fontWeight: 500, color: 'var(--text-secondary)' }}>Tên dự án mới</label>
+                  <input
+                    type="text"
+                    className="search-input"
+                    value={renameName}
+                    onChange={(e) => setRenameName(e.target.value)}
+                    style={{ paddingLeft: '12px', width: '100%' }}
+                    autoFocus
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary" onClick={() => setShowRenameModal(false)}>
+                  Hủy bỏ
+                </button>
+                <button type="submit" className="btn btn-primary finalize-action-btn" disabled={!renameName.trim()}>
+                  Lưu thay đổi
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
