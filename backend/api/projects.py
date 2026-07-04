@@ -918,3 +918,99 @@ async def get_dashboard_stats(db: AsyncSession = Depends(get_db)):
     }
 
 
+@router.post("/api/chat/global", response_model=ChatResponse)
+async def global_chat(payload: ChatRequest, db: AsyncSession = Depends(get_db)):
+    """Global chatbot to query knowledge across Hindsight memory banks."""
+    message = payload.message.strip()
+    if not message:
+        return ChatResponse(success=False, message="Nội dung câu hỏi không được trống.")
+
+    from backend.database.models import VendorDocument, Customer
+    from backend.services.hindsight_client import HindsightClient, get_bank_id_for_vendor
+    from backend.api.customers import get_bank_id_for_customer
+    
+    hindsight = HindsightClient()
+    
+    # 1. Lấy danh sách hãng
+    vendors_res = await db.execute(select(VendorDocument.vendor_name).distinct())
+    vendors = [r[0] for r in vendors_res.all()]
+    
+    # 2. Lấy danh sách khách hàng
+    customers_res = await db.execute(select(Customer.name).distinct())
+    customers = [r[0] for r in customers_res.all()]
+    
+    # Xây dựng danh sách các bank ID để truy vấn
+    banks_to_query = []
+    matched_banks = []
+    message_lower = message.lower()
+    
+    for v in vendors:
+        v_bank = get_bank_id_for_vendor(v)
+        if v.lower() in message_lower:
+            matched_banks.append((v_bank, f"Hãng {v}"))
+        else:
+            banks_to_query.append((v_bank, f"Hãng {v}"))
+            
+    for c in customers:
+        c_bank = get_bank_id_for_customer(c)
+        if c.lower() in message_lower:
+            matched_banks.append((c_bank, f"Khách hàng {c}"))
+        else:
+            banks_to_query.append((c_bank, f"Khách hàng {c}"))
+            
+    # Thêm bank kinh nghiệm chung
+    banks_to_query.append(("bank-experience", "Kinh nghiệm chung"))
+    
+    # Ưu tiên các bank khớp từ khóa lên đầu
+    all_banks = matched_banks + banks_to_query
+    
+    # 3. Truy vấn Hindsight Recall
+    recall_results = []
+    for bank_id, bank_label in all_banks:
+        try:
+            url = f"{hindsight.base_url}/v1/default/banks/{bank_id}/memories/recall"
+            headers = {
+                "Authorization": f"Bearer {hindsight.api_key}",
+                "Content-Type": "application/json"
+            }
+            req_payload = {
+                "query": message,
+                "prefer_observations": True,
+                "include": {"chunks": {}}
+            }
+            import urllib.request
+            import json
+            data_bytes = json.dumps(req_payload).encode('utf-8')
+            req = urllib.request.Request(url, data=data_bytes, headers=headers, method="POST")
+            
+            with urllib.request.urlopen(req) as response:
+                res_data = json.loads(response.read().decode('utf-8'))
+                b_results = res_data.get("results", [])
+                for r in b_results:
+                    recall_results.append((r, bank_label))
+        except Exception:
+            continue
+
+    # 4. Tổng hợp câu trả lời
+    if not recall_results:
+        return ChatResponse(
+            success=True,
+            message="Tôi đã tìm kiếm trong toàn bộ cơ sở tri thức (Hãng sản xuất và Khách hàng) nhưng không tìm thấy thông tin nào phù hợp với câu hỏi của bạn. Vui lòng thử diễn đạt lại hoặc tải thêm tài liệu hãng lên hệ thống."
+        )
+        
+    intro = f"Dưới đây là các tri thức tôi tìm thấy liên quan đến câu hỏi của bạn:\n\n"
+    formatted_sources = []
+    
+    # Lấy top 5 kết quả tốt nhất
+    for idx, (item, source_label) in enumerate(recall_results[:5]):
+        text = item.get("text", "")
+        doc_id = item.get("document_id", "Tài liệu không tên")
+        formatted_sources.append(
+            f"**[{idx + 1}] Nguồn từ {source_label} ({doc_id}):**\n"
+            f"> {text}\n"
+        )
+        
+    final_message = intro + "\n".join(formatted_sources)
+    return ChatResponse(success=True, message=final_message)
+
+

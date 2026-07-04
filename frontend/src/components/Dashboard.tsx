@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus, Briefcase, RefreshCw, DollarSign, Clock, FileText, Upload, AlertCircle, Settings, Key, Trash2, Edit3, Square, ChevronLeft, ChevronRight, ToggleLeft, ToggleRight, FolderOpen, Users } from 'lucide-react';
+import { Plus, Briefcase, RefreshCw, DollarSign, Clock, FileText, Upload, AlertCircle, Settings, Key, Trash2, Edit3, Square, ChevronLeft, ChevronRight, ToggleLeft, ToggleRight, FolderOpen, Users, Bot, Send, User } from 'lucide-react';
 import { VendorPanel } from './VendorPanel';
 import './Dashboard.css';
 
@@ -65,6 +65,18 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
+  // Global chatbot states
+  const [globalChatInput, setGlobalChatInput] = useState('');
+  const [globalChatMessages, setGlobalChatMessages] = useState<any[]>([
+    {
+      id: 'welcome',
+      sender: 'assistant',
+      text: 'Xin chào! Tôi là Trợ lý tri thức toàn cục. Bạn có thể đặt câu hỏi về đặc tả kỹ thuật, so sánh thiết bị của các hãng, hoặc quy định của khách hàng mà hệ thống đã học trong bộ nhớ Hindsight.',
+      timestamp: new Date(),
+    }
+  ]);
+  const [globalChatLoading, setGlobalChatLoading] = useState(false);
+
   // Wizard states
   const [wizardStep, setWizardStep] = useState<1 | 2>(1);
   const [previewing, setPreviewing] = useState(false);
@@ -73,8 +85,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
   const [originalFilename, setOriginalFilename] = useState<string>('');
   const [columnMappings, setColumnMappings] = useState<Record<string, { req_col: number; status_col: number; resp_col: number; skip: boolean }>>({});
 
-  // Tab State: 'projects', 'customers', 'vendors', or 'settings'
-  const validTabs = ['projects', 'customers', 'vendors', 'settings'] as const;
+  // Tab State: 'projects', 'customers', 'chatbot', 'vendors', or 'settings'
+  const validTabs = ['projects', 'customers', 'chatbot', 'vendors', 'settings'] as const;
   type TabType = typeof validTabs[number];
   const [activeTab, setActiveTab] = useState<TabType>(() => {
     if (initialTab && validTabs.includes(initialTab as TabType)) {
@@ -190,6 +202,54 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
       fetchKeys();
     }
   }, [activeTab]);
+
+  const handleSendGlobalChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!globalChatInput.trim() || globalChatLoading) return;
+
+    const userMsgText = globalChatInput;
+    setGlobalChatInput('');
+    setGlobalChatLoading(true);
+
+    const userMsg = {
+      id: Math.random().toString(),
+      sender: 'user' as const,
+      text: userMsgText,
+      timestamp: new Date()
+    };
+    setGlobalChatMessages((prev) => [...prev, userMsg]);
+
+    try {
+      const response = await fetch('http://localhost:8000/api/chat/global', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ message: userMsgText }),
+      });
+
+      if (!response.ok) throw new Error('Không thể kết nối đến máy chủ AI.');
+      const data = await response.json();
+
+      const botMsg = {
+        id: Math.random().toString(),
+        sender: 'assistant' as const,
+        text: data.message,
+        timestamp: new Date()
+      };
+      setGlobalChatMessages((prev) => [...prev, botMsg]);
+    } catch (err: any) {
+      const errorMsg = {
+        id: Math.random().toString(),
+        sender: 'assistant' as const,
+        text: `Lỗi: ${err.message || 'Vui lòng kiểm tra lại kết nối.'}`,
+        timestamp: new Date()
+      };
+      setGlobalChatMessages((prev) => [...prev, errorMsg]);
+    } finally {
+      setGlobalChatLoading(false);
+    }
+  };
 
   const fetchProjects = async (showLoading = false) => {
     try {
@@ -538,6 +598,13 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
             >
               <Users size={16} />
               Khách Hàng
+            </button>
+            <button 
+              className={`dashboard-tab ${activeTab === 'chatbot' ? 'active' : ''}`}
+              onClick={() => setActiveTab('chatbot')}
+            >
+              <Bot size={16} />
+              Trợ Lý AI
             </button>
             <button 
               className={`dashboard-tab ${activeTab === 'vendors' ? 'active' : ''}`}
@@ -909,6 +976,55 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
                   )}
                 </div>
               )}
+            </div>
+          ) : activeTab === 'chatbot' ? (
+            <div className="chatbot-panel glass-card" style={{ display: 'flex', flexDirection: 'column', height: '600px', width: '100%', overflow: 'hidden', padding: '20px' }}>
+              <div className="panel-header" style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px', paddingBottom: '10px', borderBottom: '1px solid var(--border-color)' }}>
+                <Bot size={18} className="panel-header-icon" style={{ color: 'var(--primary)' }} />
+                <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-primary)' }}>Trợ Lý Tri Thức Toàn Cục (Global Chatbot)</h3>
+              </div>
+              
+              <div className="chat-messages-container" style={{ flex: 1, overflowY: 'auto', padding: '10px 4px', display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '16px' }}>
+                {globalChatMessages.map((msg) => (
+                  <div key={msg.id} className={`chat-message ${msg.sender}`} style={{ display: 'flex', gap: '10px', maxWidth: '85%', alignSelf: msg.sender === 'user' ? 'flex-end' : 'flex-start', flexDirection: msg.sender === 'user' ? 'row-reverse' : 'row' }}>
+                    <div className="chat-bubble-avatar" style={{ width: '28px', height: '28px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-color)', color: 'var(--text-secondary)' }}>
+                      {msg.sender === 'assistant' ? <Bot size={14} /> : <User size={14} />}
+                    </div>
+                    <div className="chat-bubble" style={{ background: msg.sender === 'user' ? 'var(--primary)' : 'rgba(255, 255, 255, 0.03)', border: msg.sender === 'user' ? 'none' : '1px solid var(--border-color)', borderRadius: '12px', padding: '10px 14px', color: 'var(--text-primary)', position: 'relative' }}>
+                      <p style={{ margin: 0, fontSize: '13px', lineHeight: '1.5', whiteSpace: 'pre-wrap' }}>{msg.text}</p>
+                      <span className="chat-time" style={{ display: 'block', fontSize: '9px', color: 'var(--text-muted)', marginTop: '4px', textAlign: msg.sender === 'user' ? 'right' : 'left' }}>
+                        {msg.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+                {globalChatLoading && (
+                  <div className="chat-message assistant" style={{ display: 'flex', gap: '10px', maxWidth: '85%', alignSelf: 'flex-start' }}>
+                    <div className="chat-bubble-avatar" style={{ width: '28px', height: '28px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-color)', color: 'var(--text-secondary)' }}>
+                      <Bot size={14} />
+                    </div>
+                    <div className="chat-bubble loading" style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(255, 255, 255, 0.03)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '10px 14px', color: 'var(--text-primary)' }}>
+                      <RefreshCw size={14} className="spin" />
+                      <span style={{ fontSize: '13px' }}>AI đang lục tìm tri thức...</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <form onSubmit={handleSendGlobalChat} className="chat-input-form" style={{ display: 'flex', gap: '10px', marginTop: 'auto' }}>
+                <input 
+                  type="text" 
+                  className="chat-input-box" 
+                  style={{ flex: 1, background: 'var(--neutral-bg)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '10px 14px', color: 'var(--text-primary)', fontSize: '13px', outline: 'none' }}
+                  placeholder='Đặt câu hỏi, ví dụ: "Hiệu suất của dòng CRV4 Vertiv là bao nhiêu?" hoặc "Quy định UPS của khách hàng EVN..."'
+                  value={globalChatInput}
+                  onChange={(e) => setGlobalChatInput(e.target.value)}
+                  disabled={globalChatLoading}
+                />
+                <button type="submit" className="chat-send-btn btn-primary" style={{ padding: '0 16px', height: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'center' }} disabled={!globalChatInput.trim() || globalChatLoading}>
+                  <Send size={16} />
+                </button>
+              </form>
             </div>
           ) : activeTab === 'vendors' ? (
             <div className="glass-card" style={{ padding: '0' }}>
