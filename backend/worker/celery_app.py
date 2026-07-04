@@ -30,6 +30,10 @@ celery_app.conf.beat_schedule = {
     "daily-document-reconciliation": {
         "task": "backend.worker.tasks.reconcile_documents_task",
         "schedule": crontab(hour=2, minute=0),
+    },
+    "reactivate-llamaparse-keys": {
+        "task": "backend.worker.tasks.reactivate_keys_task",
+        "schedule": 300.0,
     }
 }
 

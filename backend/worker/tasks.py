@@ -136,7 +136,7 @@ def process_rfp_task(project_id: str) -> None:
                         })
                         
         elif ext in (".xlsx", ".xls"):
-            wb = load_workbook(io.BytesIO(file_bytes), read_only=True)
+            wb = load_workbook(io.BytesIO(file_bytes))
             for sheet_name in wb.sheetnames:
                 # Kiểm tra cấu hình skip và cột tùy biến
                 sheet_key = f"sheet_{sheet_name}"
@@ -145,12 +145,24 @@ def process_rfp_task(project_id: str) -> None:
                     continue
 
                 sheet = wb[sheet_name]
-                if sheet.max_row < 1:
+                if sheet.max_row is None or sheet.max_row < 1:
                     continue
+
+                # Build bảng tra cứu ô gộp O(1)
+                merged_lookup = {}
+                try:
+                    for merged_range in sheet.merged_cells.ranges:
+                        top_left_value = sheet.cell(row=merged_range.min_row, column=merged_range.min_col).value
+                        for r in range(merged_range.min_row, merged_range.max_row + 1):
+                            for c in range(merged_range.min_col, merged_range.max_col + 1):
+                                merged_lookup[(r, c)] = top_left_value
+                except Exception as merge_err:
+                    print(f"Warning: Failed to build merged cells lookup: {str(merge_err)}")
                 
                 headers = []
-                for col in range(1, sheet.max_column + 1):
-                    val = sheet.cell(row=1, column=col).value
+                max_col = sheet.max_column or 1
+                for col in range(1, max_col + 1):
+                    val = merged_lookup.get((1, col), sheet.cell(row=1, column=col).value)
                     headers.append(str(val).strip() if val is not None else "")
 
                 # Sử dụng cột từ cấu hình nếu có, nếu không fallback heuristics
@@ -169,8 +181,9 @@ def process_rfp_task(project_id: str) -> None:
                     resp_col_1 = resp_col + 1 if resp_col != -1 else -1
                 
                 if req_col_1 != -1:
-                    for r_idx in range(2, sheet.max_row + 1):
-                        val = sheet.cell(row=r_idx, column=req_col_1).value
+                    max_row = sheet.max_row or 1
+                    for r_idx in range(2, max_row + 1):
+                        val = merged_lookup.get((r_idx, req_col_1), sheet.cell(row=r_idx, column=req_col_1).value)
                         cell_val = str(val).strip() if val is not None else ""
                         if cell_val:
                             requirements_data.append({
@@ -347,6 +360,32 @@ def reconcile_documents_task() -> None:
                     message=f"Reconciliation check failed for doc {doc.document_name}: {str(e)}",
                     details={"document_id": str(doc.id)}
                 )
+    finally:
+        db.close()
+
+
+@celery_app.task(name="backend.worker.tasks.reactivate_keys_task")
+def reactivate_keys_task() -> None:
+    """Tự động kích hoạt lại các LlamaParse API keys bị khóa nếu đã hết hạn rate limit."""
+    from datetime import datetime
+    from backend.database.models import LlamaParseKey
+    
+    db = SyncSessionLocal()
+    try:
+        now = datetime.utcnow()
+        expired_keys = db.query(LlamaParseKey).filter(
+            LlamaParseKey.status == "EXHAUSTED",
+            LlamaParseKey.rate_limit_reset_at <= now
+        ).all()
+        
+        if expired_keys:
+            print(f"Celery Beat: Reactivating {len(expired_keys)} LlamaParse keys...")
+            for key in expired_keys:
+                key.status = "ACTIVE"
+                key.rate_limit_reset_at = None
+            db.commit()
+    except Exception as e:
+        print(f"Error reactivating LlamaParse keys: {str(e)}")
     finally:
         db.close()
 

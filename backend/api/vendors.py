@@ -175,15 +175,18 @@ async def upload_vendor_document(
             ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         }
         content_type = content_type_map.get(ext, "application/octet-stream")
-        object_key = f"{vendor_name}/{file_hash}{ext}"
+        doc_id = uuid.uuid4()
+        filename_val = file.filename or f"document{ext}"
+        object_key = f"vendors/{vendor_name}/{str(doc_id)}/{filename_val}"
         storage.upload_file("vendor-docs", object_key, file_bytes, content_type)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to upload to storage: {str(e)}")
 
     # Tạo bản ghi database với trạng thái PENDING
     doc = VendorDocument(
+        id=doc_id,
         vendor_name=vendor_name,
-        document_name=file.filename or f"document{ext}",
+        document_name=filename_val,
         minio_path=f"vendor-docs/{object_key}",
         hindsight_doc_id=None,
         file_hash=file_hash,

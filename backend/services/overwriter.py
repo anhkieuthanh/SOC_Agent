@@ -1,6 +1,7 @@
 import os
 import io
 import uuid
+import re
 from docx import Document
 from docx.shared import RGBColor
 from openpyxl import load_workbook
@@ -185,7 +186,8 @@ class InPlaceOverwriter:
 
         # 3. Tải tệp tin kết quả lên MinIO rfp-results bucket
         result_bytes = result_stream.getvalue()
-        result_key = f"{str(project.id)}{ext}"
+        safe_proj_name = re.sub(r'[^a-zA-Z0-9_\- ]+', '_', project.name)
+        result_key = f"projects/{str(project.id)}/result/{safe_proj_name}_response{ext}"
         self.storage.upload_file("rfp-results", result_key, result_bytes, "application/octet-stream")
 
         # 4. Ghi nhận đường dẫn file kết quả vào Database
