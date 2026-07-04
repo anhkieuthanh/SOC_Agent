@@ -225,6 +225,47 @@ async def get_document_ingestion_status(document_id: str, db: AsyncSession = Dep
     }
 
 
+@router.post("/api/vendors/documents/{document_id}/retry", response_model=VendorDocumentResponse)
+async def retry_vendor_document_ingestion(document_id: str, db: AsyncSession = Depends(get_db)):
+    """Thử lại quá trình nạp tài liệu hãng bị lỗi."""
+    try:
+        doc_uuid = uuid.UUID(document_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid document UUID format")
+
+    result = await db.execute(select(VendorDocument).filter(VendorDocument.id == doc_uuid))
+    doc = result.scalars().first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Vendor document not found")
+
+    # Chỉ cho phép retry khi trạng thái là FAILED
+    if doc.ingestion_status != "FAILED":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot retry document ingestion with status '{doc.ingestion_status}'"
+        )
+
+    # Cập nhật trạng thái về PENDING và xóa thông báo lỗi cũ
+    doc.ingestion_status = "PENDING"
+    doc.ingestion_error = None
+    await db.commit()
+    await db.refresh(doc)
+
+    # Kích hoạt lại Celery task nạp tài liệu bất đồng bộ
+    try:
+        from backend.worker.tasks import ingest_vendor_document_task
+        ingest_vendor_document_task.delay(
+            str(doc.id),
+            doc.vendor_name,
+            doc.document_name,
+            doc.minio_path
+        )
+    except Exception as e:
+        print(f"Warning: Celery vendor ingestion task could not be queued during retry: {str(e)}")
+
+    return doc
+
+
 @router.delete("/api/vendors/documents/{document_id}")
 async def delete_vendor_document(document_id: str, db: AsyncSession = Depends(get_db)):
     """Xóa tài liệu hãng (soft-delete nếu đang dùng trong dự án, hard-delete nếu chưa dùng)."""

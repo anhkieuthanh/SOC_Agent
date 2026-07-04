@@ -165,6 +165,22 @@ export const VendorPanel: React.FC = () => {
     if (!files || files.length === 0 || !uploadingFolder) return;
     await uploadFiles(files, uploadingFolder);
   };
+  const handleRetryIngest = async (docId: string, vendorName: string) => {
+    try {
+      const res = await fetch(`http://localhost:8000/api/vendors/documents/${docId}/retry`, {
+        method: 'POST'
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.detail || 'Không thể thử lại nạp tài liệu');
+      }
+      await fetchDocs(vendorName);
+      await fetchFolders();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
   const handleDeleteDoc = async (docId: string, vendorName: string) => {
     if (!confirm('Bạn chắc chắn muốn xóa tài liệu này?')) return;
     try {
@@ -291,6 +307,11 @@ export const VendorPanel: React.FC = () => {
                                 <span className="error-tooltip" title={doc.ingestion_error}>
                                   <AlertCircle size={12} />
                                 </span>
+                              )}
+                              {doc.ingestion_status === 'FAILED' && (
+                                <button className="icon-btn retry-doc" onClick={() => handleRetryIngest(doc.id, folder.vendor_name)} title="Thử lại quá trình nạp">
+                                  <RefreshCw size={12} />
+                                </button>
                               )}
                               <button className="icon-btn delete-doc" onClick={() => handleDeleteDoc(doc.id, folder.vendor_name)} title="Xóa tài liệu">
                                 <Trash2 size={12} />

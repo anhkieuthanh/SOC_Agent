@@ -365,6 +365,20 @@
   opacity: 1;
 }
 
+.retry-doc {
+  width: 24px;
+  height: 24px;
+  opacity: 0;
+  transition: opacity 0.2s;
+  color: var(--primary);
+}
+.retry-doc:hover {
+  background: rgba(var(--primary-rgb, 99, 102, 241), 0.08);
+}
+.doc-item:hover .retry-doc {
+  opacity: 1;
+}
+
 /* --- Upload Zone --- */
 
 .folder-upload-zone {
