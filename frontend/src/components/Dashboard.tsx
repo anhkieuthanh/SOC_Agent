@@ -1237,21 +1237,21 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
                           {!isSkipped && (
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
                               <div>
-                                <label style={{ fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '4px', display: 'block' }}>Cột Yêu cầu</label>
+                                <label style={{ fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '4px', display: 'block' }}>Cột Mô tả</label>
                                 <select className="form-input" style={{ fontSize: '13px', padding: '6px 10px' }} value={mapping?.req_col ?? -1} onChange={(e) => handleColumnChange(item.id, 'req_col', parseInt(e.target.value))}>
                                   <option value={-1}>-- Không chọn --</option>
                                   {item.headers.map((h, i) => <option key={i} value={i}>{h || `Cột ${i + 1}`}</option>)}
                                 </select>
                               </div>
                               <div>
-                                <label style={{ fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '4px', display: 'block' }}>Cột Trạng thái</label>
+                                <label style={{ fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '4px', display: 'block' }}>Cột Đáp ứng</label>
                                 <select className="form-input" style={{ fontSize: '13px', padding: '6px 10px' }} value={mapping?.status_col ?? -1} onChange={(e) => handleColumnChange(item.id, 'status_col', parseInt(e.target.value))}>
                                   <option value={-1}>-- Không chọn --</option>
                                   {item.headers.map((h, i) => <option key={i} value={i}>{h || `Cột ${i + 1}`}</option>)}
                                 </select>
                               </div>
                               <div>
-                                <label style={{ fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '4px', display: 'block' }}>Cột Giải trình</label>
+                                <label style={{ fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '4px', display: 'block' }}>Cột Thông số yêu cầu</label>
                                 <select className="form-input" style={{ fontSize: '13px', padding: '6px 10px' }} value={mapping?.resp_col ?? -1} onChange={(e) => handleColumnChange(item.id, 'resp_col', parseInt(e.target.value))}>
                                   <option value={-1}>-- Không chọn --</option>
                                   {item.headers.map((h, i) => <option key={i} value={i}>{h || `Cột ${i + 1}`}</option>)}
