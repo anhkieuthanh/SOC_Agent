@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Plus, Briefcase, FileCheck, RefreshCw, DollarSign, Clock, FileText, Upload, AlertCircle, Settings, Key, Trash2, ChevronLeft, ChevronRight, Eye, ToggleLeft, ToggleRight, FolderOpen } from 'lucide-react';
 import { VendorPanel } from './VendorPanel';
 import './Dashboard.css';
@@ -554,7 +555,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
           )}
 
       {/* Modal create project - 2-step Wizard */}
-      {modalOpen && (
+      {modalOpen && createPortal(
         <div className="modal-backdrop">
           <div className="modal-content glass-card animate-in" style={{ maxWidth: wizardStep === 2 ? '900px' : '560px' }}>
             {/* Wizard Steps Indicator */}
@@ -571,62 +572,86 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
             </div>
 
             <form onSubmit={handleCreateProject}>
-              {/* === STEP 1: Basic Info & File Upload === */}
-              {wizardStep === 1 && (
+              {wizardStep === 1 ? (
                 <>
                   <div className="form-group">
-                    <label className="form-label">Tên dự án</label>
-                    <input type="text" className="form-input" placeholder="Ví dụ: Gói thầu mua sắm thiết bị Switch Core" value={projectName} onChange={(e) => setProjectName(e.target.value)} required />
+                    <label className="form-label">Tên dự án thầu</label>
+                    <input 
+                      type="text" 
+                      className="form-input" 
+                      placeholder="Ví dụ: Dự án mua sắm trang thiết bị CNTT..." 
+                      value={projectName}
+                      onChange={(e) => setProjectName(e.target.value)}
+                      required 
+                    />
                   </div>
                   <div className="form-group">
-                    <label className="form-label">Tên khách hàng / Đối tác</label>
-                    <input type="text" className="form-input" placeholder="Ví dụ: Ngân hàng Agribank" value={customerName} onChange={(e) => setCustomerName(e.target.value)} required />
+                    <label className="form-label">Tên khách hàng</label>
+                    <input 
+                      type="text" 
+                      className="form-input" 
+                      placeholder="Ví dụ: Ngân hàng Agribank, Tập đoàn Viettel..." 
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      required 
+                    />
                   </div>
                   <div className="form-group">
-                    <label className="form-label">Hãng mục tiêu (Target Vendor)</label>
-                    <select className="form-input" value={targetVendor} onChange={(e) => setTargetVendor(e.target.value)} required>
-                      <option value="">-- Chọn hãng thầu --</option>
-                      {availableVendors.map((vendor) => (
-                        <option key={vendor} value={vendor}>{vendor}</option>
+                    <label className="form-label">Hãng sản xuất mục tiêu</label>
+                    <select 
+                      className="form-input" 
+                      value={targetVendor} 
+                      onChange={(e) => setTargetVendor(e.target.value)}
+                      required
+                    >
+                      <option value="">-- Chọn hãng --</option>
+                      {availableVendors.map((v) => (
+                        <option key={v} value={v}>{v}</option>
                       ))}
                     </select>
                   </div>
-                  <div className="form-group">
-                    <label className="form-label">Tài liệu thầu gốc (RFP DOCX/XLSX)</label>
+                  
+                  <div className="form-group" style={{ marginTop: '24px' }}>
+                    <label className="form-label">Tài liệu yêu cầu thầu (RFP / RFI)</label>
                     <div className="file-upload-zone">
-                      <input type="file" id="rfp-file-input" className="file-input-hidden" accept=".docx,.xlsx,.xls" onChange={handleFileChange} />
+                      <input 
+                        type="file" 
+                        id="rfp-file-input"
+                        className="file-input-hidden" 
+                        accept=".xlsx,.xls,.docx" 
+                        onChange={handleFileChange}
+                      />
                       <label htmlFor="rfp-file-input" className="file-upload-label">
-                        {previewing ? (
-                          <>
-                            <RefreshCw size={24} className="spin upload-icon" />
-                            <span className="upload-title">Đang phân tích cấu trúc tệp tin...</span>
-                          </>
-                        ) : selectedFile ? (
-                          <>
-                            <FileCheck size={24} className="upload-icon" style={{ color: 'var(--color-success)' }} />
-                            <span className="file-name-selected">{selectedFile.name}</span>
-                            <span className="upload-subtitle">Nhấn để chọn tệp khác</span>
-                          </>
-                        ) : (
-                          <>
-                            <Upload size={24} className="upload-icon" />
-                            <span className="upload-title">Chọn tệp tài liệu thầu</span>
-                            <span className="upload-subtitle">Hỗ trợ các định dạng .docx, .xlsx, .xls</span>
-                          </>
-                        )}
+                        <Upload size={32} className="upload-icon" />
+                        <span className="upload-title">
+                          {selectedFile ? 'Chọn tệp khác' : 'Nhấp hoặc Kéo thả tệp vào đây'}
+                        </span>
+                        <span className="upload-subtitle">Chấp nhận tệp Excel (.xlsx, .xls) hoặc Word (.docx)</span>
                       </label>
                     </div>
+                    {selectedFile && (
+                      <div style={{ marginTop: '12px', display: 'flex', justifyContent: 'center' }}>
+                        <span className="file-name-selected">
+                          📁 {selectedFile.name} ({(selectedFile.size / 1024).toFixed(1)} KB)
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </>
-              )}
+              ) : (
+                <div style={{ maxHeight: '60vh', overflowY: 'auto', paddingRight: '6px' }}>
+                  <div style={{ marginBottom: '16px' }}>
+                    <h4 style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '4px' }}>
+                      Cấu hình Ánh xạ Cột &amp; Bỏ qua Trang
+                    </h4>
+                    <p style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+                      Chọn cột chứa nội dung Yêu cầu, cột ghi nhận trạng thái thầu (YES/NO) và cột ghi nhận Giải trình. Bạn cũng có thể bỏ qua các trang (sheet) không cần phân tích.
+                    </p>
+                  </div>
 
-              {/* === STEP 2: Column Mapping Configuration === */}
-              {wizardStep === 2 && (
-                <div style={{ maxHeight: '60vh', overflowY: 'auto' }}>
                   {previewItems.length === 0 ? (
-                    <div className="empty-state" style={{ padding: '32px' }}>
-                      <Eye size={40} className="text-muted" />
-                      <p>Không tìm thấy sheet hoặc bảng nào trong tệp.</p>
+                    <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                      Không tìm thấy bảng hoặc trang nào khả dụng để ánh xạ.
                     </div>
                   ) : (
                     previewItems.map((item) => {
@@ -635,14 +660,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
 
                       return (
                         <div key={item.id} style={{ marginBottom: '20px', padding: '16px', borderRadius: '12px', background: isSkipped ? 'rgba(0,0,0,0.01)' : 'rgba(0,0,0,0.02)', border: '1px solid', borderColor: isSkipped ? 'rgba(0,0,0,0.05)' : 'rgba(99,102,241,0.25)', opacity: isSkipped ? 0.5 : 1, transition: 'all 0.2s ease' }}>
-                          {/* Sheet/Table Header */}
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                               <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
                                 {item.type === 'excel' ? '📊' : '📄'} {item.name}
-                              </span>
-                              <span style={{ fontSize: '11px', color: 'var(--text-muted)', background: 'rgba(0,0,0,0.04)', padding: '2px 8px', borderRadius: '6px' }}>
-                                {item.headers.length} cột · {item.preview_rows.length} dòng xem trước
                               </span>
                             </div>
                             <button type="button" onClick={() => handleToggleSkip(item.id)} style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'none', border: 'none', cursor: 'pointer', color: isSkipped ? 'var(--color-danger)' : 'var(--color-success)', fontSize: '13px', fontWeight: 500 }}>
@@ -652,58 +673,29 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
                           </div>
 
                           {!isSkipped && (
-                            <>
-                              {/* Column Dropdowns */}
-                              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px', marginBottom: '12px' }}>
-                                <div>
-                                  <label style={{ fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '4px', display: 'block' }}>Cột Yêu cầu</label>
-                                  <select className="form-input" style={{ fontSize: '13px', padding: '6px 10px' }} value={mapping?.req_col ?? -1} onChange={(e) => handleColumnChange(item.id, 'req_col', parseInt(e.target.value))}>
-                                    <option value={-1}>-- Không chọn --</option>
-                                    {item.headers.map((h, i) => <option key={i} value={i}>{i}: {h || `(Cột ${i + 1})`}</option>)}
-                                  </select>
-                                </div>
-                                <div>
-                                  <label style={{ fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '4px', display: 'block' }}>Cột Đáp ứng</label>
-                                  <select className="form-input" style={{ fontSize: '13px', padding: '6px 10px' }} value={mapping?.status_col ?? -1} onChange={(e) => handleColumnChange(item.id, 'status_col', parseInt(e.target.value))}>
-                                    <option value={-1}>-- Không chọn --</option>
-                                    {item.headers.map((h, i) => <option key={i} value={i}>{i}: {h || `(Cột ${i + 1})`}</option>)}
-                                  </select>
-                                </div>
-                                <div>
-                                  <label style={{ fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '4px', display: 'block' }}>Cột Giải trình</label>
-                                  <select className="form-input" style={{ fontSize: '13px', padding: '6px 10px' }} value={mapping?.resp_col ?? -1} onChange={(e) => handleColumnChange(item.id, 'resp_col', parseInt(e.target.value))}>
-                                    <option value={-1}>-- Không chọn --</option>
-                                    {item.headers.map((h, i) => <option key={i} value={i}>{i}: {h || `(Cột ${i + 1})`}</option>)}
-                                  </select>
-                                </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
+                              <div>
+                                <label style={{ fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '4px', display: 'block' }}>Cột Yêu cầu</label>
+                                <select className="form-input" style={{ fontSize: '13px', padding: '6px 10px' }} value={mapping?.req_col ?? -1} onChange={(e) => handleColumnChange(item.id, 'req_col', parseInt(e.target.value))}>
+                                  <option value={-1}>-- Không chọn --</option>
+                                  {item.headers.map((h, i) => <option key={i} value={i}>{h || `Cột ${i + 1}`}</option>)}
+                                </select>
                               </div>
-
-                              {/* Preview Table */}
-                              <div style={{ overflowX: 'auto', borderRadius: '8px', border: '1px solid rgba(0,0,0,0.08)' }}>
-                                <table style={{ width: '100%', fontSize: '12px', borderCollapse: 'collapse' }}>
-                                  <thead>
-                                    <tr>
-                                      {item.headers.map((h, i) => (
-                                        <th key={i} style={{ padding: '6px 10px', background: 'rgba(99,102,241,0.08)', color: 'var(--text-primary)', fontWeight: 600, textAlign: 'left', whiteSpace: 'nowrap', borderBottom: '1px solid rgba(0,0,0,0.08)' }}>
-                                          {h || `(Cột ${i + 1})`}
-                                        </th>
-                                      ))}
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {item.preview_rows.map((row, rIdx) => (
-                                      <tr key={rIdx}>
-                                        {row.map((cell, cIdx) => (
-                                          <td key={cIdx} style={{ padding: '5px 10px', color: 'var(--text-secondary)', borderBottom: '1px solid rgba(0,0,0,0.04)', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                            {cell}
-                                          </td>
-                                        ))}
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
+                              <div>
+                                <label style={{ fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '4px', display: 'block' }}>Cột Trạng thái</label>
+                                <select className="form-input" style={{ fontSize: '13px', padding: '6px 10px' }} value={mapping?.status_col ?? -1} onChange={(e) => handleColumnChange(item.id, 'status_col', parseInt(e.target.value))}>
+                                  <option value={-1}>-- Không chọn --</option>
+                                  {item.headers.map((h, i) => <option key={i} value={i}>{h || `Cột ${i + 1}`}</option>)}
+                                </select>
                               </div>
-                            </>
+                              <div>
+                                <label style={{ fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '4px', display: 'block' }}>Cột Giải trình</label>
+                                <select className="form-input" style={{ fontSize: '13px', padding: '6px 10px' }} value={mapping?.resp_col ?? -1} onChange={(e) => handleColumnChange(item.id, 'resp_col', parseInt(e.target.value))}>
+                                  <option value={-1}>-- Không chọn --</option>
+                                  {item.headers.map((h, i) => <option key={i} value={i}>{h || `Cột ${i + 1}`}</option>)}
+                                </select>
+                              </div>
+                            </div>
                           )}
                         </div>
                       );
@@ -712,36 +704,22 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
                 </div>
               )}
 
-              {submitError && (
-                <div className="error-alert" style={{ marginBottom: '16px', marginTop: '12px' }}>
-                  <AlertCircle size={18} />
-                  <span>{submitError}</span>
-                </div>
-              )}
-
-              <div className="modal-actions">
-                {wizardStep === 2 && (
-                  <button type="button" className="btn btn-secondary" onClick={() => setWizardStep(1)} style={{ marginRight: 'auto' }}>
-                    <ChevronLeft size={16} />
-                    Quay lại
-                  </button>
-                )}
-                <button type="button" className="btn btn-secondary" onClick={() => { setModalOpen(false); setSubmitError(null); setWizardStep(1); setPreviewItems([]); setTempFilePath(null); setColumnMappings({}); }} disabled={submitting}>
-                  Hủy bỏ
-                </button>
+              <div className="modal-actions" style={{ marginTop: '20px', borderTop: '1px solid rgba(0,0,0,0.05)', paddingTop: '20px' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => { setModalOpen(false); setWizardStep(1); }}>Hủy</button>
                 {wizardStep === 2 ? (
                   <button type="submit" className="btn btn-primary" disabled={submitting}>
-                    {submitting ? (<><RefreshCw size={16} className="spin" /> Đang xử lý...</>) : 'Khởi tạo & Phân tích'}
+                    {submitting ? 'Đang khởi tạo...' : 'Bắt đầu phân tích'}
                   </button>
                 ) : (
-                  <button type="button" className="btn btn-primary" disabled={!selectedFile || previewing || !projectName || !customerName || !targetVendor} onClick={() => { if (previewItems.length > 0) setWizardStep(2); else setSubmitError('Vui lòng chọn tệp RFP để tiếp tục.'); }}>
-                    {previewing ? (<><RefreshCw size={16} className="spin" /> Đang phân tích...</>) : (<>Tiếp theo <ChevronRight size={16} /></>)}
+                  <button type="button" className="btn btn-primary" disabled={!selectedFile || previewing || !projectName || !customerName || !targetVendor} onClick={() => { if (previewItems.length > 0) setWizardStep(2); else setSubmitError('Vui lòng chờ tệp được phân tích cấu trúc.'); }}>
+                    Tiếp theo <ChevronRight size={16} />
                   </button>
                 )}
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
         </div>{/* end dashboard-main-panel */}
     </div>

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { FolderPlus, Upload, Trash2, RefreshCw, FileText, ChevronDown, ChevronRight, CheckCircle2, XCircle, Loader2, Package, AlertCircle } from 'lucide-react';
 import './VendorPanel.css';
 
@@ -314,7 +315,7 @@ export const VendorPanel: React.FC = () => {
       />
 
       {/* Create Folder Modal */}
-      {showCreateModal && (
+      {showCreateModal && createPortal(
         <div className="modal-backdrop">
           <div className="modal-content vendor-modal glass-card animate-in">
             <h3 className="modal-title">
@@ -344,7 +345,8 @@ export const VendorPanel: React.FC = () => {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
