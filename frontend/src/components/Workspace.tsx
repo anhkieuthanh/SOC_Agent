@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ArrowLeft, Send, Check, X, Download, AlertCircle, RefreshCw, FileText, Bot, User, FileCheck2, Search, History, Upload, Edit3 } from 'lucide-react';
+import { ArrowLeft, Send, Check, X, Download, AlertCircle, RefreshCw, FileText, Bot, User, FileCheck2, Search, History, Upload, Edit3, Square } from 'lucide-react';
 import { List } from 'react-window';
 import './Workspace.css';
 
