@@ -65,7 +65,17 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
   const [columnMappings, setColumnMappings] = useState<Record<string, { req_col: number; status_col: number; resp_col: number; skip: boolean }>>({});
 
   // Tab State: 'projects', 'vendors', or 'settings'
-  const [activeTab, setActiveTab] = useState<'projects' | 'vendors' | 'settings'>('projects');
+  const [activeTab, setActiveTab] = useState<'projects' | 'vendors' | 'settings'>(() => {
+    const saved = localStorage.getItem('dashboard_active_tab');
+    if (saved === 'projects' || saved === 'vendors' || saved === 'settings') {
+      return saved;
+    }
+    return 'projects';
+  });
+
+  useEffect(() => {
+    localStorage.setItem('dashboard_active_tab', activeTab);
+  }, [activeTab]);
 
   // LlamaParse Key settings states
   const [keys, setKeys] = useState<any[]>([]);
@@ -522,7 +532,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
                 <div className="keys-list-container">
                   <div className="keys-list-header">
                     <div className="col-key-masked">API Key</div>
-                    <div className="col-key-status">Trạng Thế</div>
+                    <div className="col-key-status">Trạng Thái</div>
                     <div className="col-key-errors">Số Lần Lỗi</div>
                     <div className="col-key-actions">Thao Tác</div>
                   </div>
