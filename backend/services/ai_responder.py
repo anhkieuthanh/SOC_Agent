@@ -72,7 +72,28 @@ class AIResponder:
         best_ref_page = 1
         best_ref_heading = "Tổng quan"
         
+        target_models_list = []
+        if requirement.project and requirement.project.target_models:
+            target_models_list = [m.strip().lower() for m in requirement.project.target_models.split(",") if m.strip()]
+
+        best_item = None
         if results:
+            if target_models_list:
+                for item in results:
+                    doc_id_val = item.get("document_id") or ""
+                    text_val = item.get("text") or ""
+                    doc_name_lower = doc_id_val.lower()
+                    text_lower = text_val.lower()
+                    if any(model in doc_name_lower or model in text_lower for model in target_models_list):
+                        best_item = item
+                        break
+            if not best_item:
+                best_item = results[0]
+            
+            if best_item in results and results[0] != best_item:
+                results.remove(best_item)
+                results.insert(0, best_item)
+
             first_item = results[0]
             doc_id_val = first_item.get("document_id")
             if doc_id_val:
