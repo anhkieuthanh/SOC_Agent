@@ -652,7 +652,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
                   </div>
                   <div className="kpi-content">
                     <span className="kpi-label">Xử lý trung bình</span>
-                    <span className="kpi-value">{stats.average_processing_time.toFixed(1)}s</span>
+                    <span className="kpi-value">{stats.average_processing_time.toFixed(1)}h</span>
                   </div>
                 </div>
 

@@ -1036,14 +1036,15 @@ async def get_dashboard_stats(db: AsyncSession = Depends(get_db)):
         .filter(Project.status == "COMPLETED", Project.elapsed_time_seconds.isnot(None))
     )
     elapsed_times = completed_projects.scalars().all()
-    avg_time = sum(elapsed_times) / len(elapsed_times) if elapsed_times else 0.0
+    avg_time_seconds = sum(elapsed_times) / len(elapsed_times) if elapsed_times else 0.0
+    avg_time_hours = avg_time_seconds / 3600.0
     # 4. Chi phí API thực tế
     total_cost = await db.scalar(select(func.sum(Project.api_cost))) or 0.0
 
     return {
         "total_projects": total_projects,
         "running_projects": running_projects,
-        "average_processing_time": avg_time,
+        "average_processing_time": float(avg_time_hours),
         "total_api_cost": float(total_cost)
     }
 
