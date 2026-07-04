@@ -1,6 +1,7 @@
 import json
 import uuid
 import re
+import os
 import urllib.request
 from urllib.error import HTTPError
 from sqlalchemy.orm import Session
@@ -52,6 +53,9 @@ class AIResponder:
 
         if not results:
             requirement.compliance_status = "NO_DATA"
+            requirement.requirement_spec = requirement.requirement_text
+            requirement.bid_spec = "—"
+            requirement.reference_text = "Không tìm thấy tài liệu tham chiếu."
             requirement.response_text = f"Không tìm thấy dữ liệu kỹ thuật của hãng {vendor_name} hỗ trợ yêu cầu này."
             self.db.commit()
             return
@@ -64,13 +68,32 @@ class AIResponder:
         has_negative = False
         has_partial = False
         
+        best_ref_doc_name = "Tài liệu kỹ thuật"
+        best_ref_page = 1
+        best_ref_heading = "Tổng quan"
+        
+        if results:
+            first_item = results[0]
+            doc_id_val = first_item.get("document_id")
+            if doc_id_val:
+                vendor_doc = self.db.query(VendorDocument).filter(VendorDocument.hindsight_doc_id == doc_id_val).first()
+                if vendor_doc:
+                    best_ref_doc_name = vendor_doc.document_name
+                    best_ref_doc_name = os.path.splitext(best_ref_doc_name)[0]
+                else:
+                    best_ref_doc_name = doc_id_val.replace(".md", "")
+            
+            meta = first_item.get("metadata", {}) or {}
+            best_ref_page = meta.get("page", 1)
+            best_ref_heading = meta.get("heading", "Tổng quan")
+
         for item in results:
             text = item.get("text", "")
-            doc_id = item.get("document_id")
+            doc_id_val = item.get("document_id")
             
             matched_texts.append(text)
-            if doc_id:
-                doc_ids.add(doc_id)
+            if doc_id_val:
+                doc_ids.add(doc_id_val)
                 
             text_lower = text.lower()
             if any(word in text_lower for word in ["not support", "unsupported", "cannot", "does not support", "không hỗ trợ", "không đáp ứng"]):
@@ -85,8 +108,21 @@ class AIResponder:
         else:
             status = "YES"
 
+        ref_citation = f'Tham chiếu tài liệu "{best_ref_doc_name}" trang {best_ref_page} mục {best_ref_heading}'
+
+        bid_spec_val = "—"
+        if matched_texts:
+            first_match = matched_texts[0]
+            sentences = re.split(r'(?<=[.!?])\s+', first_match)
+            bid_spec_val = sentences[0] if sentences else first_match
+            if len(bid_spec_val) > 200:
+                bid_spec_val = bid_spec_val[:197] + "..."
+
         requirement.compliance_status = status
         requirement.approval_status = "PENDING"
+        requirement.requirement_spec = requirement.requirement_text
+        requirement.bid_spec = bid_spec_val
+        requirement.reference_text = ref_citation
         requirement.response_text = f"Dựa trên tài liệu chính thức của hãng {vendor_name}:\n" + "\n".join([f"- {txt}" for txt in matched_texts])
         self.db.commit()
 
