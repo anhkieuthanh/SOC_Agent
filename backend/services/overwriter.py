@@ -2,7 +2,9 @@ import os
 import io
 import uuid
 from docx import Document
+from docx.shared import RGBColor
 from openpyxl import load_workbook
+from openpyxl.styles import Font
 from sqlalchemy.orm import Session
 from backend.database.models import Project, ProjectRequirement
 from backend.storage.minio_client import MinIOStorage
@@ -68,7 +70,7 @@ class InPlaceOverwriter:
                             row = table.rows[r_idx]
                             
                             # Hàm phụ ghi đè giữ style cho cell Word
-                            def write_word_cell_preserving_style(cell, text):
+                            def write_word_cell_preserving_style(cell, text, is_red=False):
                                 if not cell.paragraphs:
                                     cell.text = text
                                     return
@@ -76,20 +78,34 @@ class InPlaceOverwriter:
                                 if p.runs:
                                     # Ghi đè vào run đầu tiên để kế thừa style cũ
                                     p.runs[0].text = text
+                                    if is_red:
+                                        p.runs[0].font.color.rgb = RGBColor(255, 0, 0)
+                                    else:
+                                        p.runs[0].font.color.rgb = None
                                     # Xóa các runs khác ngoài run đầu tiên
                                     for r in list(p.runs[1:]):
                                         r._element.getparent().remove(r._element)
                                 else:
-                                    p.add_run(text)
+                                    run = p.add_run(text)
+                                    if is_red:
+                                        run.font.color.rgb = RGBColor(255, 0, 0)
                                     
                                 # Xóa các paragraphs thừa
                                 for extra_p in list(cell.paragraphs[1:]):
                                     p_element = extra_p._p
                                     p_element.getparent().remove(p_element)
 
+                            status_map = {
+                                "YES": "Đáp ứng",
+                                "NO": "Không đáp ứng",
+                                "PARTIAL": "Đáp ứng 1 phần"
+                            }
+                            viet_status = status_map.get(req.compliance_status, req.compliance_status)
+                            is_red = req.compliance_status in ("NO", "PARTIAL")
+
                             # Ghi đè trạng thái đáp ứng
                             if status_col is not None and 0 <= status_col < len(row.cells):
-                                write_word_cell_preserving_style(row.cells[status_col], req.compliance_status)
+                                write_word_cell_preserving_style(row.cells[status_col], viet_status, is_red=is_red)
                             # Ghi đè nội dung giải trình chi tiết
                             if resp_col is not None and 0 <= resp_col < len(row.cells):
                                 write_word_cell_preserving_style(row.cells[resp_col], req.response_text or "")
@@ -129,10 +145,35 @@ class InPlaceOverwriter:
                                     return ws.cell(row=merged_range.min_row, column=merged_range.min_col)
                             return ws.cell(row=row_idx, column=col_idx)
 
+                        status_map = {
+                            "YES": "Đáp ứng",
+                            "NO": "Không đáp ứng",
+                            "PARTIAL": "Đáp ứng 1 phần"
+                        }
+                        viet_status = status_map.get(req.compliance_status, req.compliance_status)
+                        is_red = req.compliance_status in ("NO", "PARTIAL")
+
                         # Ghi đè trạng thái đáp ứng (openpyxl cell access là 1-based)
                         if status_col is not None and status_col > 0:
                             cell = get_target_cell(r_idx, status_col)
-                            cell.value = req.compliance_status
+                            cell.value = viet_status
+                            if is_red:
+                                orig_font = cell.font
+                                if orig_font:
+                                    cell.font = Font(
+                                        name=orig_font.name,
+                                        size=orig_font.size,
+                                        bold=orig_font.bold,
+                                        italic=orig_font.italic,
+                                        charset=orig_font.charset,
+                                        color="FF0000",
+                                        underline=orig_font.underline,
+                                        strike=orig_font.strike,
+                                        vertAlign=orig_font.vertAlign,
+                                        scheme=orig_font.scheme
+                                    )
+                                else:
+                                    cell.font = Font(color="FF0000")
                         # Ghi đè nội dung giải trình chi tiết
                         if resp_col is not None and resp_col > 0:
                             cell = get_target_cell(r_idx, resp_col)

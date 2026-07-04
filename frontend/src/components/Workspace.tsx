@@ -8,12 +8,20 @@ interface Requirement {
   project_id: string;
   requirement_text: string;
   compliance_status: string | null;
+  approval_status: string;
   response_text: string | null;
   current_version: number;
   row_index: number;
   sheet_name: string | null;
   table_index: number | null;
 }
+
+const getComplianceLabel = (status: string | null) => {
+  if (status === 'YES') return 'Đáp ứng';
+  if (status === 'NO') return 'Không đáp ứng';
+  if (status === 'PARTIAL') return 'Đáp ứng 1 phần';
+  return 'CHƯA TRẢ LỜI';
+};
 
 interface Project {
   id: string;
@@ -93,7 +101,7 @@ const RequirementRow = ({
           req.compliance_status === 'NO' ? 'badge-danger' :
           req.compliance_status === 'PARTIAL' ? 'badge-warning' : 'badge-neutral'
         }`}>
-          {req.compliance_status || 'CHƯA TRẢ LỜI'}
+          {getComplianceLabel(req.compliance_status)}
         </span>
       </div>
       <div className="col-resp" title={req.response_text || ''}>{req.response_text || '—'}</div>
@@ -983,7 +991,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
                       showHistoryReq.compliance_status === 'NO' ? 'badge-danger' :
                       showHistoryReq.compliance_status === 'PARTIAL' ? 'badge-warning' : 'badge-neutral'
                     }`}>
-                      {showHistoryReq.compliance_status || 'CHƯA TRẢ LỜI'}
+                      {getComplianceLabel(showHistoryReq.compliance_status)}
                     </span>
                     <p className="response-preview">{showHistoryReq.response_text || '—'}</p>
                   </div>
@@ -1010,7 +1018,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
                             log.compliance_status === 'NO' ? 'badge-danger' :
                             log.compliance_status === 'PARTIAL' ? 'badge-warning' : 'badge-neutral'
                           }`}>
-                            {log.compliance_status}
+                            {getComplianceLabel(log.compliance_status)}
                           </span>
                           <span className="log-user">{log.updated_by}</span>
                           <span className="log-time">{new Date(log.updated_at).toLocaleString('vi-VN')}</span>
