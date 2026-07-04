@@ -105,8 +105,13 @@ def process_rfp_task(project_id: str) -> None:
                         except Exception:
                             continue
                         if cell_val:
+                            spec_val = ""
+                            if resp_col != -1 and resp_col < len(table.rows[r_idx].cells):
+                                spec_val = table.cell(r_idx, resp_col).text.strip()
+
                             requirements_data.append({
                                 "text": cell_val,
+                                "requirement_spec": spec_val,
                                 "sheet_name": None,
                                 "table_index": t_idx,
                                 "coordinate_metadata": {
@@ -119,6 +124,8 @@ def process_rfp_task(project_id: str) -> None:
                                 }
                             })
                             has_table_requirements = True
+                
+
             
             # Nếu không tìm thấy bảng nào, fallback sang paragraphs
             if not has_table_requirements:
@@ -186,8 +193,14 @@ def process_rfp_task(project_id: str) -> None:
                         val = merged_lookup.get((r_idx, req_col_1), sheet.cell(row=r_idx, column=req_col_1).value)
                         cell_val = str(val).strip() if val is not None else ""
                         if cell_val:
+                            spec_val = ""
+                            if resp_col_1 != -1:
+                                spec_raw = merged_lookup.get((r_idx, resp_col_1), sheet.cell(row=r_idx, column=resp_col_1).value)
+                                spec_val = str(spec_raw).strip() if spec_raw is not None else ""
+
                             requirements_data.append({
                                 "text": cell_val,
+                                "requirement_spec": spec_val,
                                 "sheet_name": sheet_name,
                                 "table_index": None,
                                 "coordinate_metadata": {
@@ -222,6 +235,7 @@ def process_rfp_task(project_id: str) -> None:
             requirement = ProjectRequirement(
                 project_id=project.id,
                 requirement_text=req_item["text"],
+                requirement_spec=req_item.get("requirement_spec"),
                 row_index=idx,
                 sheet_name=req_item["sheet_name"],
                 table_index=req_item["table_index"],
