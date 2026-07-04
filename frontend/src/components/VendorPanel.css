@@ -253,8 +253,8 @@
   justify-content: space-between;
   padding: 8px 10px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  background: rgba(0, 0, 0, 0.02);
+  border: 1px solid rgba(0, 0, 0, 0.04);
   transition: all 0.2s ease;
 }
 
@@ -318,23 +318,23 @@
 }
 
 .ingestion-badge.completed {
-  background: rgba(34, 197, 94, 0.1);
-  color: #22c55e;
+  background: rgba(5, 150, 105, 0.08);
+  color: #059669;
 }
 
 .ingestion-badge.failed {
-  background: rgba(239, 68, 68, 0.1);
-  color: #ef4444;
+  background: rgba(220, 38, 38, 0.08);
+  color: #dc2626;
 }
 
 .ingestion-badge.processing {
-  background: rgba(245, 158, 11, 0.1);
-  color: #f59e0b;
+  background: rgba(217, 119, 6, 0.08);
+  color: #d97706;
   animation: pulseGlow 2s ease-in-out infinite;
 }
 
 .ingestion-badge.pending {
-  background: rgba(148, 163, 184, 0.1);
+  background: rgba(100, 116, 139, 0.08);
   color: var(--text-secondary);
 }
 
@@ -343,13 +343,13 @@
   50% { box-shadow: 0 0 8px 2px rgba(245, 158, 11, 0.15); }
 }
 
-.status-icon.completed { color: #22c55e; }
-.status-icon.failed { color: #ef4444; }
-.status-icon.processing { color: #f59e0b; }
+.status-icon.completed { color: #059669; }
+.status-icon.failed { color: #dc2626; }
+.status-icon.processing { color: #d97706; }
 .status-icon.pending { color: var(--text-secondary); }
 
 .error-tooltip {
-  color: #ef4444;
+  color: #dc2626;
   cursor: help;
   display: flex;
   align-items: center;

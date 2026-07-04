@@ -44,7 +44,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  background: rgba(15, 23, 42, 0.4);
+  background: rgba(0, 0, 0, 0.03);
   padding: 6px 12px;
   border-radius: 20px;
   border: 1px solid var(--border-color);
@@ -96,7 +96,7 @@
 }
 
 .progress-label {
-  color: #a5b4fc;
+  color: #6366f1;
 }
 
 .progress-value {
@@ -138,7 +138,7 @@
   flex-direction: column;
   height: 100%;
   overflow: hidden;
-  background: rgba(17, 24, 39, 0.4);
+  background: rgba(0, 0, 0, 0.03);
 }
 
 .chat-messages-container {
@@ -181,11 +181,11 @@
 .chat-message.user .chat-bubble-avatar {
   background: var(--primary-glow);
   border-color: var(--border-glow);
-  color: #a5b4fc;
+  color: #6366f1;
 }
 
 .chat-bubble {
-  background: rgba(30, 41, 59, 0.6);
+  background: rgba(0, 0, 0, 0.04);
   border: 1px solid var(--border-color);
   border-radius: 12px;
   padding: 10px 14px;
@@ -232,7 +232,7 @@
 .chat-input-box {
   flex: 1;
   font-family: var(--font-sans);
-  background: rgba(15, 23, 42, 0.6);
+  background: rgba(0, 0, 0, 0.03);
   border: 1px solid var(--border-color);
   border-radius: 8px;
   padding: 10px 14px;
@@ -274,7 +274,7 @@
   flex-direction: column;
   height: 100%;
   overflow: hidden;
-  background: rgba(17, 24, 39, 0.4);
+  background: rgba(0, 0, 0, 0.03);
 }
 
 .table-header {
@@ -287,7 +287,7 @@
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--text-secondary);
-  background: rgba(15, 23, 42, 0.2);
+  background: rgba(0, 0, 0, 0.03);
 }
 
 .table-virtualized-body {
@@ -514,7 +514,7 @@
   align-items: center;
   gap: 16px;
   padding: 12px 16px;
-  background: rgba(15, 23, 42, 0.25);
+  background: rgba(0, 0, 0, 0.03);
   border-bottom: 1px solid var(--border-color);
 }
 
@@ -591,7 +591,7 @@
   justify-content: space-between;
   gap: 32px;
   padding: 14px 28px;
-  background: rgba(17, 24, 39, 0.85);
+  background: rgba(255, 255, 255, 0.95);
   backdrop-filter: var(--glass-blur);
   border: 1px solid var(--primary);
   box-shadow: 0 0 20px rgba(99, 102, 241, 0.25);
@@ -616,7 +616,7 @@
 }
 
 .bulk-info strong {
-  color: #a5b4fc;
+  color: #6366f1;
 }
 
 .bulk-actions {
@@ -676,7 +676,7 @@
 .modal-container {
   width: 100%;
   max-width: 600px;
-  background: rgba(17, 24, 39, 0.95);
+  background: rgba(255, 255, 255, 0.98);
   border: 1px solid var(--border-color);
   border-radius: 12px;
   box-shadow: var(--shadow-lg);
@@ -924,7 +924,7 @@
   padding: 16px 20px;
   margin-bottom: 16px;
   border-radius: 12px;
-  background: rgba(15, 23, 42, 0.35);
+  background: rgba(0, 0, 0, 0.03);
   border: 1px solid var(--border-color);
   backdrop-filter: blur(8px);
   display: flex;

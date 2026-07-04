@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Briefcase, FileCheck, RefreshCw, DollarSign, Clock, FileText, Upload, AlertCircle, Settings, Key, Trash2, ChevronLeft, ChevronRight, Eye, ToggleLeft, ToggleRight } from 'lucide-react';
+import { Plus, Briefcase, FileCheck, RefreshCw, DollarSign, Clock, FileText, Upload, AlertCircle, Settings, Key, Trash2, ChevronLeft, ChevronRight, Eye, ToggleLeft, ToggleRight, FolderOpen } from 'lucide-react';
 import { VendorPanel } from './VendorPanel';
 import './Dashboard.css';
 
@@ -63,8 +63,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
   const [tempFilePath, setTempFilePath] = useState<string | null>(null);
   const [columnMappings, setColumnMappings] = useState<Record<string, { req_col: number; status_col: number; resp_col: number; skip: boolean }>>({});
 
-  // Tab State: 'projects' or 'settings'
-  const [activeTab, setActiveTab] = useState<'projects' | 'settings'>('projects');
+  // Tab State: 'projects', 'vendors', or 'settings'
+  const [activeTab, setActiveTab] = useState<'projects' | 'vendors' | 'settings'>('projects');
 
   // LlamaParse Key settings states
   const [keys, setKeys] = useState<any[]>([]);
@@ -303,14 +303,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
 
   return (
     <div className="dashboard-container">
-      <div className="dashboard-two-column">
-        {/* LEFT COLUMN: Vendor Management Panel (Luồng A) */}
-        <div className="dashboard-left-panel glass-card">
-          <VendorPanel />
-        </div>
-
-        {/* RIGHT COLUMN: KPIs + Project List or Key Settings (Luồng B entry) */}
-        <div className="dashboard-right-panel">
+      <div className="dashboard-main-panel">
           {/* Tabs Switcher */}
           <div className="dashboard-tabs">
             <button 
@@ -319,6 +312,13 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
             >
               <Briefcase size={16} />
               Dự Án Thầu
+            </button>
+            <button 
+              className={`dashboard-tab ${activeTab === 'vendors' ? 'active' : ''}`}
+              onClick={() => setActiveTab('vendors')}
+            >
+              <FolderOpen size={16} />
+              Kho Tài Liệu Hãng
             </button>
             <button 
               className={`dashboard-tab ${activeTab === 'settings' ? 'active' : ''}`}
@@ -466,6 +466,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
                 </div>
               )}
             </>
+          ) : activeTab === 'vendors' ? (
+            <div className="glass-card" style={{ padding: '0' }}>
+              <VendorPanel />
+            </div>
           ) : (
             <div className="settings-panel glass-card">
               <div className="settings-header">
@@ -556,12 +560,12 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
             {/* Wizard Steps Indicator */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '20px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: wizardStep === 1 ? 'var(--color-primary)' : 'var(--text-secondary)', fontWeight: wizardStep === 1 ? 600 : 400 }}>
-                <span style={{ width: '28px', height: '28px', borderRadius: '50%', background: wizardStep === 1 ? 'var(--color-primary)' : 'rgba(255,255,255,0.1)', color: wizardStep === 1 ? '#fff' : 'var(--text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: 700 }}>1</span>
+                <span style={{ width: '28px', height: '28px', borderRadius: '50%', background: wizardStep === 1 ? 'var(--color-primary)' : 'rgba(0,0,0,0.06)', color: wizardStep === 1 ? '#fff' : 'var(--text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: 700 }}>1</span>
                 <span>Thông tin &amp; Tải tệp</span>
               </div>
               <ChevronRight size={16} style={{ color: 'var(--text-muted)' }} />
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: wizardStep === 2 ? 'var(--color-primary)' : 'var(--text-secondary)', fontWeight: wizardStep === 2 ? 600 : 400 }}>
-                <span style={{ width: '28px', height: '28px', borderRadius: '50%', background: wizardStep === 2 ? 'var(--color-primary)' : 'rgba(255,255,255,0.1)', color: wizardStep === 2 ? '#fff' : 'var(--text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: 700 }}>2</span>
+                <span style={{ width: '28px', height: '28px', borderRadius: '50%', background: wizardStep === 2 ? 'var(--color-primary)' : 'rgba(0,0,0,0.06)', color: wizardStep === 2 ? '#fff' : 'var(--text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: 700 }}>2</span>
                 <span>Cấu hình bản đồ cột</span>
               </div>
             </div>
@@ -630,14 +634,14 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
                       const isSkipped = mapping?.skip;
 
                       return (
-                        <div key={item.id} style={{ marginBottom: '20px', padding: '16px', borderRadius: '12px', background: isSkipped ? 'rgba(255,255,255,0.02)' : 'rgba(255,255,255,0.05)', border: '1px solid', borderColor: isSkipped ? 'rgba(255,255,255,0.05)' : 'rgba(99,102,241,0.3)', opacity: isSkipped ? 0.5 : 1, transition: 'all 0.2s ease' }}>
+                        <div key={item.id} style={{ marginBottom: '20px', padding: '16px', borderRadius: '12px', background: isSkipped ? 'rgba(0,0,0,0.01)' : 'rgba(0,0,0,0.02)', border: '1px solid', borderColor: isSkipped ? 'rgba(0,0,0,0.05)' : 'rgba(99,102,241,0.25)', opacity: isSkipped ? 0.5 : 1, transition: 'all 0.2s ease' }}>
                           {/* Sheet/Table Header */}
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                               <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
                                 {item.type === 'excel' ? '📊' : '📄'} {item.name}
                               </span>
-                              <span style={{ fontSize: '11px', color: 'var(--text-muted)', background: 'rgba(255,255,255,0.06)', padding: '2px 8px', borderRadius: '6px' }}>
+                              <span style={{ fontSize: '11px', color: 'var(--text-muted)', background: 'rgba(0,0,0,0.04)', padding: '2px 8px', borderRadius: '6px' }}>
                                 {item.headers.length} cột · {item.preview_rows.length} dòng xem trước
                               </span>
                             </div>
@@ -675,12 +679,12 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
                               </div>
 
                               {/* Preview Table */}
-                              <div style={{ overflowX: 'auto', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.08)' }}>
+                              <div style={{ overflowX: 'auto', borderRadius: '8px', border: '1px solid rgba(0,0,0,0.08)' }}>
                                 <table style={{ width: '100%', fontSize: '12px', borderCollapse: 'collapse' }}>
                                   <thead>
                                     <tr>
                                       {item.headers.map((h, i) => (
-                                        <th key={i} style={{ padding: '6px 10px', background: 'rgba(99,102,241,0.15)', color: 'var(--text-primary)', fontWeight: 600, textAlign: 'left', whiteSpace: 'nowrap', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+                                        <th key={i} style={{ padding: '6px 10px', background: 'rgba(99,102,241,0.08)', color: 'var(--text-primary)', fontWeight: 600, textAlign: 'left', whiteSpace: 'nowrap', borderBottom: '1px solid rgba(0,0,0,0.08)' }}>
                                           {h || `(Cột ${i + 1})`}
                                         </th>
                                       ))}
@@ -690,7 +694,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
                                     {item.preview_rows.map((row, rIdx) => (
                                       <tr key={rIdx}>
                                         {row.map((cell, cIdx) => (
-                                          <td key={cIdx} style={{ padding: '5px 10px', color: 'var(--text-secondary)', borderBottom: '1px solid rgba(255,255,255,0.04)', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                          <td key={cIdx} style={{ padding: '5px 10px', color: 'var(--text-secondary)', borderBottom: '1px solid rgba(0,0,0,0.04)', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                             {cell}
                                           </td>
                                         ))}
@@ -739,8 +743,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
           </div>
         </div>
       )}
-        </div>{/* end dashboard-right-panel */}
-      </div>{/* end dashboard-two-column */}
+        </div>{/* end dashboard-main-panel */}
     </div>
   );
 };
