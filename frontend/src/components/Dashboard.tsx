@@ -130,9 +130,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
     }
   }, [activeTab]);
 
-  const fetchProjects = async () => {
+  const fetchProjects = async (showLoading = false) => {
     try {
-      setLoading(true);
+      if (showLoading) setLoading(true);
       setError(null);
       const response = await fetch('http://localhost:8000/api/projects');
       if (!response.ok) {
@@ -148,8 +148,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
   };
 
   useEffect(() => {
-    fetchProjects();
-    const interval = setInterval(fetchProjects, 10000); // Tự động làm mới mỗi 10 giây
+    fetchProjects(true); // Lần đầu: hiển thị loading
+    const interval = setInterval(() => fetchProjects(false), 10000); // Poll: không nháy loading
     return () => clearInterval(interval);
   }, []);
 
