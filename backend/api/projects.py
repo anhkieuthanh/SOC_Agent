@@ -7,7 +7,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update, delete
+from sqlalchemy import select, update, delete, func
 from pydantic import BaseModel
 
 from sqlalchemy.orm import joinedload
@@ -317,7 +317,8 @@ async def create_project(
 
     # 5. Copy tệp sang đường dẫn chính thức trên MinIO
     _, ext = os.path.splitext(temp_file_path)
-    object_key = f"{str(project.id)}{ext}"
+    safe_filename = rfp_original_filename or f"rfp{ext}"
+    object_key = f"projects/{str(project.id)}/request/{safe_filename}"
     try:
         storage.upload_file("rfp-requests", object_key, file_bytes, "application/octet-stream")
     except Exception as e:
@@ -597,8 +598,7 @@ async def finalize_project(project_id: str, db: AsyncSession = Depends(get_db)):
                     print(f"Warning: Failed to add vendor doc {doc.document_name} to ZIP: {doc_err}")
 
         # 4. Tải tệp ZIP lên MinIO bucket rfp-results
-        safe_proj_name = re.sub(r'[^a-zA-Z0-9_\- ]+', '_', project.name)
-        zip_key = f"projects/{str(project.id)}/result/{safe_proj_name}_references.zip"
+        zip_key = f"projects/{str(project.id)}/result/{str(project.id)}_references.zip"
         storage.upload_file("rfp-results", zip_key, zip_buffer.getvalue(), "application/zip")
 
         # Cập nhật kết quả vào database chính
@@ -891,5 +891,30 @@ async def download_project_zip(project_id: str, db: AsyncSession = Depends(get_d
         media_type="application/zip",
         headers={"Content-Disposition": f"attachment; filename={safe_proj_name}_references.zip"}
     )
+
+
+@router.get("/api/dashboard/stats")
+async def get_dashboard_stats(db: AsyncSession = Depends(get_db)):
+    """Lấy số liệu KPIs động hiển thị trên Dashboard chính."""
+    # 1. Tổng số dự án
+    total_projects = await db.scalar(select(func.count(Project.id))) or 0
+    # 2. Số dự án đang chạy
+    running_projects = await db.scalar(select(func.count(Project.id)).filter(Project.status == "PROCESSING")) or 0
+    # 3. Thời gian xử lý trung bình (của các dự án COMPLETED)
+    completed_projects = await db.execute(
+        select(Project.elapsed_time_seconds)
+        .filter(Project.status == "COMPLETED", Project.elapsed_time_seconds.isnot(None))
+    )
+    elapsed_times = completed_projects.scalars().all()
+    avg_time = sum(elapsed_times) / len(elapsed_times) if elapsed_times else 0.0
+    # 4. Chi phí API thực tế
+    total_cost = await db.scalar(select(func.sum(Project.api_cost))) or 0.0
+
+    return {
+        "total_projects": total_projects,
+        "running_projects": running_projects,
+        "average_processing_time": avg_time,
+        "total_api_cost": float(total_cost)
+    }
 
 

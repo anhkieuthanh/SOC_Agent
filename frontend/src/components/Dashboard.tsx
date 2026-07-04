@@ -49,6 +49,12 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [stats, setStats] = useState({
+    total_projects: 0,
+    running_projects: 0,
+    average_processing_time: 0.0,
+    total_api_cost: 0.0
+  });
   
   // Modal states
   const [modalOpen, setModalOpen] = useState(false);
@@ -190,12 +196,21 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
     try {
       if (showLoading) setLoading(true);
       setError(null);
-      const response = await fetch('http://localhost:8000/api/projects');
-      if (!response.ok) {
+      const [projResponse, statsResponse] = await Promise.all([
+        fetch('http://localhost:8000/api/projects'),
+        fetch('http://localhost:8000/api/dashboard/stats')
+      ]);
+
+      if (!projResponse.ok) {
         throw new Error('Failed to fetch projects');
       }
-      const data = await response.json();
+      const data = await projResponse.json();
       setProjects(data);
+
+      if (statsResponse.ok) {
+        const statsData = await statsResponse.json();
+        setStats(statsData);
+      }
     } catch (err: any) {
       setError(err.message || 'An error occurred');
     } finally {
@@ -500,11 +515,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
     }
   };
 
-  // Tính toán KPIs
-  const totalProjects = projects.length;
-  const completedProjects = projects.filter((p) => p.status === 'COMPLETED').length;
-  const processingProjects = projects.filter((p) => p.status === 'PROCESSING').length;
-  const totalCost = projects.reduce((sum, p) => sum + p.api_cost, 0);
+
 
   return (
     <div className="dashboard-container">
@@ -555,27 +566,27 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
                   </div>
                   <div className="kpi-content">
                     <span className="kpi-label">Tổng số dự án</span>
-                    <span className="kpi-value">{totalProjects}</span>
-                  </div>
-                </div>
-
-                <div className="kpi-card glass-card">
-                  <div className="kpi-icon-container success">
-                    <FileCheck size={22} />
-                  </div>
-                  <div className="kpi-content">
-                    <span className="kpi-label">Hoàn thành</span>
-                    <span className="kpi-value">{completedProjects}</span>
+                    <span className="kpi-value">{stats.total_projects}</span>
                   </div>
                 </div>
 
                 <div className="kpi-card glass-card">
                   <div className="kpi-icon-container warning">
-                    <RefreshCw size={22} className={processingProjects > 0 ? "spin" : ""} />
+                    <RefreshCw size={22} className={stats.running_projects > 0 ? "spin" : ""} />
                   </div>
                   <div className="kpi-content">
                     <span className="kpi-label">Đang xử lý</span>
-                    <span className="kpi-value">{processingProjects}</span>
+                    <span className="kpi-value">{stats.running_projects}</span>
+                  </div>
+                </div>
+
+                <div className="kpi-card glass-card">
+                  <div className="kpi-icon-container success">
+                    <Clock size={22} />
+                  </div>
+                  <div className="kpi-content">
+                    <span className="kpi-label">Xử lý trung bình</span>
+                    <span className="kpi-value">{stats.average_processing_time.toFixed(1)}s</span>
                   </div>
                 </div>
 
@@ -584,8 +595,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
                     <DollarSign size={22} />
                   </div>
                   <div className="kpi-content">
-                    <span className="kpi-label">Chi phí AI ước tính</span>
-                    <span className="kpi-value">${totalCost.toFixed(4)}</span>
+                    <span className="kpi-label">Tổng chi phí API</span>
+                    <span className="kpi-value">${stats.total_api_cost.toFixed(4)}</span>
                   </div>
                 </div>
               </div>
