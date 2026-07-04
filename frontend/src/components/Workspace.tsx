@@ -593,10 +593,13 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
       const response = await fetch(`http://localhost:8000/api/projects/${projectId}/finalize`, {
         method: 'POST',
       });
-      if (!response.ok) throw new Error('Finalization failed');
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.detail || 'Finalization failed');
+      }
       const data = await response.json();
       
-      setProject((prev) => prev ? { ...prev, result_file_minio_path: data.result_file_minio_path } : null);
+      setProject((prev) => prev ? { ...prev, result_file_minio_path: data.result_file_minio_path, zip_file_minio_path: data.zip_file_minio_path, status: 'COMPLETED' } : null);
       setFinalizeSuccess(true);
     } catch (err: any) {
       alert(`Chốt dự án thất bại: ${err.message}`);

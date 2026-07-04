@@ -551,8 +551,10 @@ async def finalize_project(project_id: str, db: AsyncSession = Depends(get_db)):
         overwriter = InPlaceOverwriter(db=sync_db, storage_client=storage)
         overwriter.overwrite_project_file(str(project.id))
         
-        # Đồng bộ lại DB cho project để lấy result_file_minio_path
-        sync_db.refresh(project)
+        # Đồng bộ lại DB cho project trong sync_db để lấy result_file_minio_path
+        sync_project = sync_db.query(Project).filter(Project.id == project.id).first()
+        if not sync_project:
+            raise ValueError("Project not found in sync session")
         
         # 3. Gom và đóng gói ZIP tài liệu tham chiếu hãng
         ref_records = (
@@ -571,8 +573,8 @@ async def finalize_project(project_id: str, db: AsyncSession = Depends(get_db)):
         zip_buffer = io.BytesIO()
         with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
             # Ghi file đáp ứng thầu vào thư mục gốc của file ZIP
-            if project.result_file_minio_path:
-                res_parts = project.result_file_minio_path.split("/", 1)
+            if sync_project.result_file_minio_path:
+                res_parts = sync_project.result_file_minio_path.split("/", 1)
                 res_bucket = res_parts[0]
                 res_key = res_parts[1]
                 res_bytes = storage.download_file(res_bucket, res_key)
@@ -599,8 +601,8 @@ async def finalize_project(project_id: str, db: AsyncSession = Depends(get_db)):
         storage.upload_file("rfp-results", zip_key, zip_buffer.getvalue(), "application/zip")
 
         # Cập nhật kết quả vào database chính
-        project.zip_file_minio_path = f"rfp-results/{zip_key}"
-        project.status = "COMPLETED"
+        sync_project.zip_file_minio_path = f"rfp-results/{zip_key}"
+        sync_project.status = "COMPLETED"
         sync_db.commit()
 
         # Reload thông tin project từ database async
