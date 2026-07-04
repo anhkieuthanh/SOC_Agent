@@ -45,14 +45,17 @@ class HindsightClient:
             raise RuntimeError(f"Hindsight connection failed during bank creation: {e}") from e
 
     def upload_document(self, filename: str, content: str, vendor_name: str) -> str:
-        """Nạp tài liệu Markdown vào Hindsight Memory Bank tương ứng của hãng."""
+        """Nạp tài liệu Markdown (tự động phân tách theo trang) vào Hindsight Memory Bank tương ứng của hãng."""
         bank_id = get_bank_id_for_vendor(vendor_name)
         
-        # Đảm bảo bank tồn tại bằng cách tự động gọi tạo bank trước khi retain
         try:
             self.create_bank(bank_id)
         except Exception as e:
             print(f"Notice: Bank creation returned message (might already exist): {e}")
+
+        import re
+        page_markers = re.compile(r'\n\s*---\s*\n')
+        pages = page_markers.split(content)
 
         url = f"{self.base_url}/v1/default/banks/{bank_id}/memories"
         headers = {
@@ -60,19 +63,28 @@ class HindsightClient:
             "Content-Type": "application/json"
         }
         
-        # Cấu hình payload nạp tài liệu theo chuẩn schema MemoryItem
-        payload = {
-            "items": [
-                {
-                    "content": content,
-                    "document_id": filename,
-                    "timestamp": "unset",  # Tài liệu tham chiếu là phi thời gian
-                    "metadata": {
-                        "vendor_name": vendor_name,
-                        "source": "vendor_document"
-                    }
+        items = []
+        active_heading = "Tổng quan"
+        for idx, page_content in enumerate(pages):
+            page_num = idx + 1
+            headings = re.findall(r'^(?:#+)\s+(.+)$', page_content, re.MULTILINE)
+            if headings:
+                active_heading = headings[-1].strip()
+                
+            items.append({
+                "content": page_content,
+                "document_id": filename,
+                "timestamp": "unset",
+                "metadata": {
+                    "vendor_name": vendor_name,
+                    "source": "vendor_document",
+                    "page": page_num,
+                    "heading": active_heading
                 }
-            ]
+            })
+
+        payload = {
+            "items": items
         }
         
         data_bytes = json.dumps(payload).encode('utf-8')
