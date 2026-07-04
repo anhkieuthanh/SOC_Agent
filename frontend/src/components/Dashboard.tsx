@@ -64,10 +64,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
   const [tempFilePath, setTempFilePath] = useState<string | null>(null);
   const [columnMappings, setColumnMappings] = useState<Record<string, { req_col: number; status_col: number; resp_col: number; skip: boolean }>>({});
 
-  // Tab State: 'projects', 'vendors', or 'settings'
-  const [activeTab, setActiveTab] = useState<'projects' | 'vendors' | 'settings'>(() => {
+  // Tab State: 'projects', 'customers', 'vendors', or 'settings'
+  const [activeTab, setActiveTab] = useState<'projects' | 'customers' | 'vendors' | 'settings'>(() => {
     const saved = localStorage.getItem('dashboard_active_tab');
-    if (saved === 'projects' || saved === 'vendors' || saved === 'settings') {
+    if (saved === 'projects' || saved === 'customers' || saved === 'vendors' || saved === 'settings') {
       return saved;
     }
     return 'projects';
@@ -76,6 +76,24 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
   useEffect(() => {
     localStorage.setItem('dashboard_active_tab', activeTab);
   }, [activeTab]);
+
+  // Customer State Hooks
+  const [customers, setCustomers] = useState<any[]>([]);
+  const [customersLoading, setCustomersLoading] = useState(false);
+  const [customersError, setCustomersError] = useState<string | null>(null);
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
+  const [selectedCustomerDetail, setSelectedCustomerDetail] = useState<any | null>(null);
+  const [customerDetailLoading, setCustomerDetailLoading] = useState(false);
+  const [customerDetailSubTab, setCustomerDetailSubTab] = useState<'projects' | 'knowledge'>('projects');
+  
+  // Create Customer Modal States
+  const [showCreateCustomerModal, setShowCreateCustomerModal] = useState(false);
+  const [newCustomerName, setNewCustomerName] = useState('');
+  const [creatingCustomer, setCreatingCustomer] = useState(false);
+  const [createCustomerError, setCreateCustomerError] = useState<string | null>(null);
+
+  // Selected Customer ID for project creation wizard
+  const [selectedProjectCustomerId, setSelectedProjectCustomerId] = useState<string>('');
 
   // LlamaParse Key settings states
   const [keys, setKeys] = useState<any[]>([]);
@@ -162,6 +180,94 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
     fetchProjects(true); // Lần đầu: hiển thị loading
     const interval = setInterval(() => fetchProjects(false), 10000); // Poll: không nháy loading
     return () => clearInterval(interval);
+  }, []);
+
+  const fetchCustomers = async (showLoading = false) => {
+    try {
+      if (showLoading) setCustomersLoading(true);
+      setCustomersError(null);
+      const response = await fetch('http://localhost:8000/api/customers');
+      if (!response.ok) throw new Error('Không thể tải danh sách khách hàng');
+      const data = await response.json();
+      setCustomers(data);
+    } catch (err: any) {
+      setCustomersError(err.message || 'Lỗi tải danh sách khách hàng');
+    } finally {
+      setCustomersLoading(false);
+    }
+  };
+
+  const fetchCustomerDetail = async (id: string) => {
+    try {
+      setCustomerDetailLoading(true);
+      const response = await fetch(`http://localhost:8000/api/customers/${id}`);
+      if (!response.ok) throw new Error('Không thể tải chi tiết khách hàng');
+      const data = await response.json();
+      setSelectedCustomerDetail(data);
+    } catch (err: any) {
+      alert(err.message || 'Lỗi tải chi tiết khách hàng');
+    } finally {
+      setCustomerDetailLoading(false);
+    }
+  };
+
+  const handleCreateCustomer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCustomerName.trim()) return;
+    setCreatingCustomer(true);
+    setCreateCustomerError(null);
+    try {
+      const response = await fetch('http://localhost:8000/api/customers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: newCustomerName.trim() })
+      });
+      if (!response.ok) {
+        const err = await response.json();
+        throw new Error(err.detail || 'Tạo khách hàng thất bại');
+      }
+      setNewCustomerName('');
+      setShowCreateCustomerModal(false);
+      await fetchCustomers();
+    } catch (err: any) {
+      setCreateCustomerError(err.message);
+    } finally {
+      setCreatingCustomer(false);
+    }
+  };
+
+  const handleDeleteCustomer = async (id: string) => {
+    if (!confirm('Bạn có chắc chắn muốn xóa khách hàng này không?')) return;
+    try {
+      const response = await fetch(`http://localhost:8000/api/customers/${id}`, {
+        method: 'DELETE'
+      });
+      if (!response.ok) {
+        const err = await response.json();
+        throw new Error(err.detail || 'Xóa khách hàng thất bại');
+      }
+      setSelectedCustomerId(null);
+      setSelectedCustomerDetail(null);
+      await fetchCustomers();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'customers') {
+      fetchCustomers(true);
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (selectedCustomerId) {
+      fetchCustomerDetail(selectedCustomerId);
+    }
+  }, [selectedCustomerId]);
+
+  useEffect(() => {
+    fetchCustomers(false);
   }, []);
 
   useEffect(() => {
@@ -257,7 +363,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
 
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!projectName || !customerName || !targetVendor || !tempFilePath) {
+    if (!projectName || !selectedProjectCustomerId || !targetVendor || !tempFilePath) {
       setSubmitError('Vui lòng điền đầy đủ thông tin và tải lên tệp RFP.');
       return;
     }
@@ -267,7 +373,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
 
     const formData = new FormData();
     formData.append('name', projectName);
-    formData.append('customer_name', customerName);
+    formData.append('customer_id', selectedProjectCustomerId);
     formData.append('target_vendor', targetVendor);
     formData.append('temp_file_path', tempFilePath);
     formData.append('column_mapping', JSON.stringify(columnMappings));
@@ -288,7 +394,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
       
       // Reset form
       setProjectName('');
-      setCustomerName('');
+      setSelectedProjectCustomerId('');
       setTargetVendor('');
       setSelectedFile(null);
       setPreviewItems([]);
@@ -323,6 +429,17 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
             >
               <Briefcase size={16} />
               Dự Án Thầu
+            </button>
+            <button 
+              className={`dashboard-tab ${activeTab === 'customers' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveTab('customers');
+                setSelectedCustomerId(null);
+                setSelectedCustomerDetail(null);
+              }}
+            >
+              <Users size={16} />
+              Khách Hàng
             </button>
             <button 
               className={`dashboard-tab ${activeTab === 'vendors' ? 'active' : ''}`}
@@ -477,6 +594,185 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
                 </div>
               )}
             </>
+          ) : activeTab === 'customers' ? (
+            <div className="customers-panel">
+              {selectedCustomerId ? (
+                /* CUSTOMER DETAIL VIEW */
+                <div className="customer-detail-view">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
+                    <button className="btn btn-secondary btn-icon" onClick={() => { setSelectedCustomerId(null); setSelectedCustomerDetail(null); }}>
+                      <ChevronLeft size={16} />
+                    </button>
+                    <div>
+                      <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
+                        Khách Hàng: {selectedCustomerDetail?.name || 'Đang tải...'}
+                      </h2>
+                      <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+                        Hindsight Bank: {selectedCustomerDetail?.hindsight_bank_id || 'Đang tải...'}
+                      </span>
+                    </div>
+                    <button 
+                      className="btn btn-danger" 
+                      style={{ marginLeft: 'auto' }}
+                      disabled={!selectedCustomerDetail || selectedCustomerDetail.projects.length > 0} 
+                      onClick={() => handleDeleteCustomer(selectedCustomerId)}
+                      title={selectedCustomerDetail?.projects.length > 0 ? "Không thể xóa khách hàng đang có dự án thầu liên kết" : "Xóa khách hàng"}
+                    >
+                      <Trash2 size={16} />
+                      Xóa khách hàng
+                    </button>
+                  </div>
+
+                  {customerDetailLoading ? (
+                    <div style={{ display: 'flex', justifyContent: 'center', padding: '48px 0' }}>
+                      <RefreshCw className="spin text-muted" size={32} />
+                    </div>
+                  ) : !selectedCustomerDetail ? (
+                    <div className="error-alert">Không thể tải thông tin chi tiết</div>
+                  ) : (
+                    <div className="customer-detail-content">
+                      {/* Sub-tabs switcher */}
+                      <div className="dashboard-tabs" style={{ marginBottom: '16px' }}>
+                        <button 
+                          className={`dashboard-tab ${customerDetailSubTab === 'projects' ? 'active' : ''}`}
+                          onClick={() => setCustomerDetailSubTab('projects')}
+                        >
+                          Dự Án ({selectedCustomerDetail.projects.length})
+                        </button>
+                        <button 
+                          className={`dashboard-tab ${customerDetailSubTab === 'knowledge' ? 'active' : ''}`}
+                          onClick={() => setCustomerDetailSubTab('knowledge')}
+                        >
+                          Tri Thức Đã Học ({selectedCustomerDetail.documents.length})
+                        </button>
+                      </div>
+
+                      {customerDetailSubTab === 'projects' ? (
+                        <div className="glass-card" style={{ padding: '0', overflow: 'hidden' }}>
+                          {selectedCustomerDetail.projects.length === 0 ? (
+                            <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                              Khách hàng này chưa có dự án thầu nào.
+                            </div>
+                          ) : (
+                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                              <thead>
+                                <tr style={{ borderBottom: '1px solid var(--border-color)', background: 'rgba(0,0,0,0.01)', textAlign: 'left' }}>
+                                  <th style={{ padding: '12px 16px', color: 'var(--text-secondary)', fontWeight: 600 }}>Tên Dự Án</th>
+                                  <th style={{ padding: '12px 16px', color: 'var(--text-secondary)', fontWeight: 600 }}>Trạng Thái</th>
+                                  <th style={{ padding: '12px 16px', color: 'var(--text-secondary)', fontWeight: 600 }}>Ngày Tạo</th>
+                                  <th style={{ padding: '12px 16px', color: 'var(--text-secondary)', fontWeight: 600 }}>Chi Phí API</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {selectedCustomerDetail.projects.map((p: any) => (
+                                  <tr key={p.id} className="key-list-row clickable" onClick={() => onSelectProject(p.id)} style={{ cursor: 'pointer', textAlign: 'left' }}>
+                                    <td style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--primary)' }}>{p.name}</td>
+                                    <td style={{ padding: '12px 16px' }}>
+                                      <span className={`badge badge-${p.status === 'COMPLETED' ? 'success' : p.status === 'PROCESSING' ? 'warning' : 'danger'}`}>
+                                        {p.status}
+                                      </span>
+                                    </td>
+                                    <td style={{ padding: '12px 16px', color: 'var(--text-secondary)' }}>{new Date(p.created_at).toLocaleDateString('vi-VN')}</td>
+                                    <td style={{ padding: '12px 16px', color: 'var(--text-secondary)' }}>${p.api_cost.toFixed(4)}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="glass-card" style={{ padding: '0', overflow: 'hidden' }}>
+                          {selectedCustomerDetail.documents.length === 0 ? (
+                            <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                              Chưa có tài liệu hay tri thức nào được học cho khách hàng này.
+                            </div>
+                          ) : (
+                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                              <thead>
+                                <tr style={{ borderBottom: '1px solid var(--border-color)', background: 'rgba(0,0,0,0.01)', textAlign: 'left' }}>
+                                  <th style={{ padding: '12px 16px', color: 'var(--text-secondary)', fontWeight: 600 }}>Tên Tài Liệu (ID)</th>
+                                  <th style={{ padding: '12px 16px', color: 'var(--text-secondary)', fontWeight: 600 }}>Độ Dài Câu (Fact Count)</th>
+                                  <th style={{ padding: '12px 16px', color: 'var(--text-secondary)', fontWeight: 600 }}>Nội dung Xem Trước</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {selectedCustomerDetail.documents.map((doc: any) => (
+                                  <tr key={doc.id} style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left' }}>
+                                    <td style={{ padding: '12px 16px', fontWeight: 500, color: 'var(--text-primary)', wordBreak: 'break-all' }}>{doc.id}</td>
+                                    <td style={{ padding: '12px 16px' }}>
+                                      <span className="badge badge-success">{doc.memory_unit_count} facts</span>
+                                    </td>
+                                    <td style={{ padding: '12px 16px', color: 'var(--text-secondary)', maxWidth: '300px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={doc.original_text_preview}>
+                                      {doc.original_text_preview}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                /* CUSTOMER GRID LIST VIEW */
+                <div className="customers-list-view">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
+                    <div>
+                      <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-primary)' }}>Danh Sách Khách Hàng</h2>
+                      <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>Quản lý thông tin khách hàng, các dự án thầu và tri thức recall.</p>
+                    </div>
+                    <button className="btn btn-primary" onClick={() => { setShowCreateCustomerModal(true); setCreateCustomerError(null); }}>
+                      <Plus size={16} />
+                      Thêm Khách Hàng mới
+                    </button>
+                  </div>
+
+                  {customersLoading ? (
+                    <div style={{ display: 'flex', justifyContent: 'center', padding: '48px 0' }}>
+                      <RefreshCw className="spin text-muted" size={32} />
+                    </div>
+                  ) : customersError ? (
+                    <div className="error-alert">{customersError}</div>
+                  ) : customers.length === 0 ? (
+                    <div className="glass-card" style={{ textAlign: 'center', padding: '48px 24px' }}>
+                      <Users size={48} className="text-muted" style={{ margin: '0 auto 16px', display: 'block' }} />
+                      <h3>Chưa có khách hàng nào</h3>
+                      <p style={{ color: 'var(--text-secondary)', marginBottom: '16px' }}>Vui lòng thêm khách hàng mới để bắt đầu tạo dự án thầu.</p>
+                      <button className="btn btn-primary" onClick={() => { setShowCreateCustomerModal(true); setCreateCustomerError(null); }}>
+                        <Plus size={16} /> Thêm Khách Hàng mới
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="project-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}>
+                      {customers.map((c) => (
+                        <div key={c.id} className="project-card glass-card clickable" onClick={() => setSelectedCustomerId(c.id)} style={{ cursor: 'pointer' }}>
+                          <div className="project-card-header">
+                            <h3 style={{ fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-primary)', margin: '0 0 8px 0' }}>{c.name}</h3>
+                            <span className="badge badge-info" style={{ textTransform: 'lowercase' }}>{c.hindsight_bank_id}</span>
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginTop: '16px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
+                            <div>
+                              <span style={{ display: 'block', fontSize: '11px', color: 'var(--text-secondary)' }}>Số dự án</span>
+                              <span className="badge badge-neutral" style={{ marginTop: '4px', fontSize: '12px' }}>{c.project_count} dự án</span>
+                            </div>
+                            <div>
+                              <span style={{ display: 'block', fontSize: '11px', color: 'var(--text-secondary)' }}>Tri thức đã lưu</span>
+                              <span className="badge badge-success" style={{ marginTop: '4px', fontSize: '12px' }}>{c.document_count} tài liệu</span>
+                            </div>
+                          </div>
+                          <div style={{ marginTop: '12px', borderTop: '1px solid var(--border-color)', paddingTop: '8px', fontSize: '11px', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                            <Clock size={12} />
+                            <span>Tương tác cuối: {new Date(c.last_interaction_at).toLocaleDateString('vi-VN')}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           ) : activeTab === 'vendors' ? (
             <div className="glass-card" style={{ padding: '0' }}>
               <VendorPanel />
@@ -597,14 +893,17 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
                   </div>
                   <div className="form-group">
                     <label className="form-label">Tên khách hàng</label>
-                    <input 
-                      type="text" 
+                    <select 
                       className="form-input" 
-                      placeholder="Ví dụ: Ngân hàng Agribank, Tập đoàn Viettel..." 
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      required 
-                    />
+                      value={selectedProjectCustomerId} 
+                      onChange={(e) => setSelectedProjectCustomerId(e.target.value)}
+                      required
+                    >
+                      <option value="">-- Chọn khách hàng --</option>
+                      {customers.map((c) => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                    </select>
                   </div>
                   <div className="form-group">
                     <label className="form-label">Hãng sản xuất mục tiêu</label>
@@ -721,10 +1020,52 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
                     {submitting ? 'Đang khởi tạo...' : 'Bắt đầu phân tích'}
                   </button>
                 ) : (
-                  <button type="button" className="btn btn-primary" disabled={!selectedFile || previewing || !projectName || !customerName || !targetVendor} onClick={() => { if (previewItems.length > 0) setWizardStep(2); else setSubmitError('Vui lòng chờ tệp được phân tích cấu trúc.'); }}>
+                  <button type="button" className="btn btn-primary" disabled={!selectedFile || previewing || !projectName || !selectedProjectCustomerId || !targetVendor} onClick={() => { if (previewItems.length > 0) setWizardStep(2); else setSubmitError('Vui lòng chờ tệp được phân tích cấu trúc.'); }}>
                     Tiếp theo <ChevronRight size={16} />
                   </button>
                 )}
+              </div>
+            </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {showCreateCustomerModal && createPortal(
+        <div className="modal-backdrop">
+          <div className="modal-content glass-card animate-in" style={{ maxWidth: '480px' }}>
+            <h3 className="modal-title">
+              <Users size={18} style={{ color: 'var(--primary)' }} />
+              Thêm Khách Hàng mới
+            </h3>
+            <form onSubmit={handleCreateCustomer}>
+              <div className="form-group">
+                <label className="form-label">Tên khách hàng</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="Ví dụ: Ngân hàng Agribank, Tập đoàn Viettel..."
+                  value={newCustomerName}
+                  onChange={e => setNewCustomerName(e.target.value)}
+                  autoFocus
+                  required
+                />
+              </div>
+
+              {createCustomerError && (
+                <div className="error-alert" style={{ marginTop: '12px' }}>
+                  <AlertCircle size={16} />
+                  <span>{createCustomerError}</span>
+                </div>
+              )}
+
+              <div className="modal-actions" style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px solid rgba(0,0,0,0.05)' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => { setShowCreateCustomerModal(false); setNewCustomerName(''); }} disabled={creatingCustomer}>
+                  Hủy
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={creatingCustomer || !newCustomerName.trim()}>
+                  {creatingCustomer ? 'Đang tạo...' : 'Thêm khách hàng'}
+                </button>
               </div>
             </form>
           </div>

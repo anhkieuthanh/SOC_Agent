@@ -568,3 +568,31 @@
   box-shadow: 0 0 8px rgba(217, 119, 6, 0.08);
 }
 
+.btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+}
+
+.customers-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.customer-detail-view {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.customer-detail-content {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
