@@ -26,6 +26,7 @@ const getComplianceLabel = (status: string | null) => {
 interface Project {
   id: string;
   name: string;
+  customer_id: string;
   customer_name: string;
   status: string;
   total_rows: number;
@@ -33,6 +34,7 @@ interface Project {
   rfp_file_minio_path: string | null;
   rfp_original_filename: string | null;
   result_file_minio_path: string | null;
+  zip_file_minio_path: string | null;
 }
 
 interface WorkspaceProps {
@@ -155,6 +157,8 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
     },
   ]);
   const [chatLoading, setChatLoading] = useState(false);
+  const [activeLeftTab, setActiveLeftTab] = useState<'chatbot' | 'customer'>('chatbot');
+  const [customerDetails, setCustomerDetails] = useState<any>(null);
 
   // Resilience states
   const [connectionStatus, setConnectionStatus] = useState<'websocket' | 'polling' | 'connecting'>('connecting');
@@ -196,6 +200,16 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
       if (!projRes.ok) throw new Error('Không thể tải thông tin dự án');
       const projData = await projRes.json();
       setProject(projData);
+
+      try {
+        const custRes = await fetch(`http://localhost:8000/api/customers/${projData.customer_id}`);
+        if (custRes.ok) {
+          const custData = await custRes.json();
+          setCustomerDetails(custData);
+        }
+      } catch (custErr) {
+        console.error('Lỗi khi tải thông tin khách hàng:', custErr);
+      }
 
       const reqRes = await fetch(`http://localhost:8000/api/projects/${projectId}/requirements`);
       if (!reqRes.ok) throw new Error('Không thể tải danh sách yêu cầu thầu');
@@ -740,54 +754,121 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
 
       {/* Workspace Split Screen Layout */}
       <div className="workspace-split-layout">
-        {/* Nửa trái: Khung Chatbot tương tác */}
-        <div className="chatbot-panel glass-card">
-          <div className="panel-header">
-            <Bot size={18} className="panel-header-icon" />
-            <h3>Trợ Lý Thầu AI</h3>
+        {/* Nửa trái: Khung Chatbot tương tác & Khách hàng */}
+        <div className="chatbot-panel glass-card" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+          <div className="workspace-left-tabs" style={{ display: 'flex', gap: '12px', borderBottom: '1px solid var(--border-color)', marginBottom: '16px' }}>
+            <button 
+              type="button"
+              className={`workspace-left-tab ${activeLeftTab === 'customer' ? 'active' : ''}`}
+              onClick={() => setActiveLeftTab('customer')}
+              style={{ background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', padding: '10px 14px', fontFamily: 'var(--font-heading)', fontSize: '0.875rem', fontWeight: 600, color: activeLeftTab === 'customer' ? 'var(--primary)' : 'var(--text-secondary)', borderBottom: '2px solid', borderBottomColor: activeLeftTab === 'customer' ? 'var(--primary)' : 'transparent', transition: 'all 0.15s ease' }}
+            >
+              <User size={14} style={{ color: activeLeftTab === 'customer' ? 'var(--primary)' : 'inherit' }} />
+              <span>Khách hàng</span>
+            </button>
+            <button 
+              type="button"
+              className={`workspace-left-tab ${activeLeftTab === 'chatbot' ? 'active' : ''}`}
+              onClick={() => setActiveLeftTab('chatbot')}
+              style={{ background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', padding: '10px 14px', fontFamily: 'var(--font-heading)', fontSize: '0.875rem', fontWeight: 600, color: activeLeftTab === 'chatbot' ? 'var(--primary)' : 'var(--text-secondary)', borderBottom: '2px solid', borderBottomColor: activeLeftTab === 'chatbot' ? 'var(--primary)' : 'transparent', transition: 'all 0.15s ease' }}
+            >
+              <Bot size={14} style={{ color: activeLeftTab === 'chatbot' ? 'var(--primary)' : 'inherit' }} />
+              <span>Trợ Lý Thầu AI</span>
+            </button>
           </div>
           
-          <div className="chat-messages-container">
-            {chatMessages.map((msg) => (
-              <div key={msg.id} className={`chat-message ${msg.sender}`}>
-                <div className="chat-bubble-avatar">
-                  {msg.sender === 'assistant' ? <Bot size={14} /> : <User size={14} />}
-                </div>
-                <div className="chat-bubble">
-                  <p>{msg.text}</p>
-                  <span className="chat-time">
-                    {msg.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          {activeLeftTab === 'customer' ? (
+            <div className="customer-tab-content" style={{ display: 'flex', flexDirection: 'column', height: 'calc(100% - 60px)', overflow: 'hidden' }}>
+              <div className="customer-info-section" style={{ padding: '8px 4px 16px 4px', borderBottom: '1px solid rgba(255,255,255,0.05)', marginBottom: '16px' }}>
+                <h4 style={{ fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-primary)', margin: '0 0 8px 0' }}>
+                  {customerDetails?.name || project?.customer_name}
+                </h4>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span className="badge badge-info" style={{ fontSize: '11px', textTransform: 'lowercase', background: 'rgba(99, 102, 241, 0.08)', color: 'var(--primary)', border: '1px solid rgba(99, 102, 241, 0.15)', padding: '2px 8px', borderRadius: '4px' }}>
+                    {customerDetails?.hindsight_bank_id || `customer-${project?.customer_name.toLowerCase().replace(/[^a-z0-9]/g, '-')}`}
+                  </span>
+                  <span className="badge badge-neutral" style={{ fontSize: '11px', background: 'rgba(255, 255, 255, 0.04)', color: 'var(--text-secondary)', padding: '2px 8px', borderRadius: '4px' }}>
+                    {customerDetails?.projects?.length || 0} dự án thầu
                   </span>
                 </div>
               </div>
-            ))}
-            {chatLoading && (
-              <div className="chat-message assistant">
-                <div className="chat-bubble-avatar">
-                  <Bot size={14} />
-                </div>
-                <div className="chat-bubble loading">
-                  <RefreshCw size={14} className="spin" />
-                  <span>AI đang phân tích yêu cầu...</span>
+              
+              <div className="customer-knowledge-section" style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+                <h5 style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-secondary)', margin: '0 0 12px 0', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <FileText size={14} style={{ color: 'var(--primary)' }} />
+                  <span>Tri Thức Đã Học ({customerDetails?.documents?.length || 0})</span>
+                </h5>
+                
+                <div className="customer-knowledge-list" style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px', paddingRight: '4px' }}>
+                  {!customerDetails || !customerDetails.documents || customerDetails.documents.length === 0 ? (
+                    <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>
+                      Chưa có tài liệu hay tri thức nào được học cho khách hàng này.
+                    </div>
+                  ) : (
+                    customerDetails.documents.map((doc: any) => (
+                      <div key={doc.id} className="knowledge-doc-card glass-card" style={{ padding: '12px', margin: '0', background: 'rgba(255,255,255,0.01)', border: '1px solid rgba(255,255,255,0.04)', borderRadius: '6px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
+                          <span style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '13px', wordBreak: 'break-all', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block', maxWidth: '75%' }} title={doc.id}>
+                            {doc.id}
+                          </span>
+                          <span className="badge badge-success" style={{ fontSize: '10px', padding: '2px 6px', background: 'rgba(16, 185, 129, 0.08)', color: 'var(--color-success)', border: '1px solid rgba(16, 185, 129, 0.15)', borderRadius: '4px' }}>
+                            {doc.memory_unit_count} facts
+                          </span>
+                        </div>
+                        <p style={{ margin: '0', color: 'var(--text-secondary)', fontSize: '12px', lineHeight: '1.4', overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical' }} title={doc.original_text_preview}>
+                          {doc.original_text_preview || 'Không có bản xem trước nội dung.'}
+                        </p>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
-            )}
-            <div ref={chatEndRef} />
-          </div>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100% - 60px)', overflow: 'hidden' }}>
+              <div className="chat-messages-container" style={{ flex: 1, overflowY: 'auto', marginBottom: '12px' }}>
+                {chatMessages.map((msg) => (
+                  <div key={msg.id} className={`chat-message ${msg.sender}`}>
+                    <div className="chat-bubble-avatar">
+                      {msg.sender === 'assistant' ? <Bot size={14} /> : <User size={14} />}
+                    </div>
+                    <div className="chat-bubble">
+                      <p>{msg.text}</p>
+                      <span className="chat-time">
+                        {msg.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+                {chatLoading && (
+                  <div className="chat-message assistant">
+                    <div className="chat-bubble-avatar">
+                      <Bot size={14} />
+                    </div>
+                    <div className="chat-bubble loading">
+                      <RefreshCw size={14} className="spin" />
+                      <span>AI đang phân tích yêu cầu...</span>
+                    </div>
+                  </div>
+                )}
+                <div ref={chatEndRef} />
+              </div>
 
-          <form onSubmit={handleSendChat} className="chat-input-form">
-            <input 
-              type="text" 
-              className="chat-input-box" 
-              placeholder='Nhập lệnh, ví dụ: "Sửa dòng 1 thành YES - Giải trình..."'
-              value={chatInput}
-              onChange={(e) => setChatInput(e.target.value)}
-              disabled={chatLoading}
-            />
-            <button type="submit" className="chat-send-btn btn-primary" disabled={!chatInput.trim() || chatLoading}>
-              <Send size={16} />
-            </button>
-          </form>
+              <form onSubmit={handleSendChat} className="chat-input-form" style={{ marginTop: 'auto' }}>
+                <input 
+                  type="text" 
+                  className="chat-input-box" 
+                  placeholder='Nhập lệnh, ví dụ: "Sửa dòng 1 thành YES - Giải trình..."'
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  disabled={chatLoading}
+                />
+                <button type="submit" className="chat-send-btn btn-primary" disabled={!chatInput.trim() || chatLoading}>
+                  <Send size={16} />
+                </button>
+              </form>
+            </div>
+          )}
         </div>
 
         {/* Nửa phải: Bảng yêu cầu thầu ảo hóa */}
