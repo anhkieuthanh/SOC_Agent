@@ -23,6 +23,7 @@ interface Project {
   total_rows: number;
   processed_rows: number;
   rfp_file_minio_path: string | null;
+  rfp_original_filename: string | null;
   result_file_minio_path: string | null;
 }
 
@@ -654,7 +655,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
               <FileText size={20} className="topzone-file-icon" />
               <div>
                 <span className="topzone-filename">
-                  {project.rfp_file_minio_path.split('/').pop() || 'Tệp RFP'}
+                  {project.rfp_original_filename || project.rfp_file_minio_path?.split('/').pop() || 'Tệp RFP'}
                 </span>
                 <span className="topzone-meta">
                   Trạng thái: <span className={`topzone-status ${project.status.toLowerCase()}`}>{project.status}</span>

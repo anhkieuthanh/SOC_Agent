@@ -29,6 +29,7 @@ class ProjectResponse(BaseModel):
     elapsed_time_seconds: Optional[int] = None
     api_cost: float
     rfp_file_minio_path: Optional[str] = None
+    rfp_original_filename: Optional[str] = None
     result_file_minio_path: Optional[str] = None
     zip_file_minio_path: Optional[str] = None
     total_rows: int
@@ -242,6 +243,7 @@ async def preview_project_file(
 
     return {
         "temp_file_path": temp_file_path,
+        "original_filename": file.filename,
         "items": items
     }
 
@@ -251,6 +253,7 @@ async def create_project(
     customer_id: str = Form(...),
     target_vendor: str = Form(...),
     temp_file_path: str = Form(...),
+    rfp_original_filename: str = Form(""),
     column_mapping: str = Form("{}"),
     db: AsyncSession = Depends(get_db)
 ):
@@ -300,6 +303,7 @@ async def create_project(
         customer_id=customer.id,
         target_vendor=target_vendor,
         column_mapping=column_mapping_dict,
+        rfp_original_filename=rfp_original_filename or None,
         status="PROCESSING",
         total_rows=0,
         processed_rows=0

@@ -35,6 +35,7 @@ interface PreviewItem {
 
 interface PreviewResponse {
   temp_file_path: string;
+  original_filename: string;
   items: PreviewItem[];
 }
 
@@ -62,6 +63,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
   const [previewing, setPreviewing] = useState(false);
   const [previewItems, setPreviewItems] = useState<PreviewItem[]>([]);
   const [tempFilePath, setTempFilePath] = useState<string | null>(null);
+  const [originalFilename, setOriginalFilename] = useState<string>('');
   const [columnMappings, setColumnMappings] = useState<Record<string, { req_col: number; status_col: number; resp_col: number; skip: boolean }>>({});
 
   // Tab State: 'projects', 'customers', 'vendors', or 'settings'
@@ -379,6 +381,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
 
         const data: PreviewResponse = await response.json();
         setTempFilePath(data.temp_file_path);
+        setOriginalFilename(data.original_filename || file.name);
         setPreviewItems(data.items);
 
         // Khởi tạo column mappings mặc định từ candidate_mapping
@@ -438,6 +441,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
     formData.append('customer_id', selectedProjectCustomerId);
     formData.append('target_vendor', targetVendor);
     formData.append('temp_file_path', tempFilePath);
+    formData.append('rfp_original_filename', originalFilename);
     formData.append('column_mapping', JSON.stringify(columnMappings));
 
     try {
@@ -461,6 +465,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject }) => {
       setSelectedFile(null);
       setPreviewItems([]);
       setTempFilePath(null);
+      setOriginalFilename('');
       setColumnMappings({});
       setWizardStep(1);
       setModalOpen(false);

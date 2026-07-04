@@ -16,6 +16,7 @@ class Project(Base):
     elapsed_time_seconds = Column(Integer, nullable=True)
     api_cost = Column(Numeric(10, 4), default=0.0000)
     rfp_file_minio_path = Column(String(512), nullable=True)
+    rfp_original_filename = Column(String(512), nullable=True)
     result_file_minio_path = Column(String(512), nullable=True)
     zip_file_minio_path = Column(String(512), nullable=True)
     total_rows = Column(Integer, default=0)
