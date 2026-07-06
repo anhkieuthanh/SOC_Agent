@@ -69,6 +69,36 @@ def parse_with_markitdown(file_bytes: bytes, file_ext: str) -> str:
     
     suffix = file_ext if file_ext.startswith(".") else f".{file_ext}"
     
+    if suffix.lower() == ".pdf":
+        import pypdf
+        try:
+            reader = pypdf.PdfReader(io.BytesIO(file_bytes))
+            pages_content = []
+            md = MarkItDown()
+            
+            for page in reader.pages:
+                writer = pypdf.PdfWriter()
+                writer.add_page(page)
+                page_io = io.BytesIO()
+                writer.write(page_io)
+                page_bytes = page_io.getvalue()
+                
+                with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as f:
+                    f.write(page_bytes)
+                    temp_path = f.name
+                
+                try:
+                    result = md.convert(temp_path)
+                    pages_content.append(result.text_content or "")
+                finally:
+                    if os.path.exists(temp_path):
+                        os.remove(temp_path)
+            
+            return "\n\n---\n\n".join(pages_content)
+        except Exception as e:
+            # Fallback to single file parsing if splitting fails
+            print(f"Warning: PDF page splitting failed, falling back to full file parsing: {e}")
+
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as f:
         f.write(file_bytes)
         temp_path = f.name

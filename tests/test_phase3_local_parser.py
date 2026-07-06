@@ -53,6 +53,40 @@ def test_parse_pdf_with_markitdown():
     result = parse_with_markitdown(minimal_pdf_bytes, ".pdf")
     
     # Do PDF tự sinh tối giản, ký tự có thể có khoảng trắng/xuống dòng nhưng chuỗi gốc phải được parse
-    # Loại bỏ khoảng trắng/xuống dòng để so khớp nội dung
     clean_result = result.replace("\n", "").replace(" ", "")
     assert "Hello" in clean_result or "local" in clean_result or "PDF" in clean_result
+
+def test_parse_pdf_page_splitting_with_markitdown(monkeypatch):
+    """Kiểm tra parse tệp PDF nhiều trang sử dụng local markitdown kết hợp pypdf để tách trang"""
+    import io
+    import pypdf
+    from backend.services.local_parser import parse_with_markitdown
+
+    # 1. Tạo tệp PDF mẫu có 2 trang
+    writer = pypdf.PdfWriter()
+    writer.add_blank_page(width=100, height=100)
+    writer.add_blank_page(width=100, height=100)
+    pdf_stream = io.BytesIO()
+    writer.write(pdf_stream)
+    pdf_bytes = pdf_stream.getvalue()
+
+    # 2. Mock MarkItDown để trả về nội dung khác nhau cho mỗi cuộc gọi
+    call_count = 0
+    class MockMarkItDownResult:
+        def __init__(self, text):
+            self.text_content = text
+
+    class MockMarkItDown:
+        def convert(self, temp_path):
+            nonlocal call_count
+            call_count += 1
+            return MockMarkItDownResult(f"Content page {call_count}")
+
+    monkeypatch.setattr("markitdown.MarkItDown", MockMarkItDown)
+
+    # 3. Thực thi parse
+    result = parse_with_markitdown(pdf_bytes, ".pdf")
+
+    # 4. Xác nhận kết quả
+    assert call_count == 2
+    assert result == "Content page 1\n\n---\n\nContent page 2"
