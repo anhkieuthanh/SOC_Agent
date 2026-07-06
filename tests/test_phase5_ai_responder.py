@@ -171,3 +171,43 @@ def test_respond_to_requirement_no_hindsight_match_for_models(db_session: Sessio
     assert req.bid_spec == "-"
     assert req.reference_text == "Không có tài liệu tham chiếu."
 
+
+def test_respond_to_requirement_query_merging(db_session: Session):
+    """Test AIResponder: query gửi đi Hindsight phải gộp cả requirement_text và requirement_spec"""
+    mock_hindsight = MagicMock()
+    project = Project(
+        name="Test Query Merge",
+        customer_name="Customer Alpha"
+    )
+    db_session.add(project)
+    db_session.commit()
+
+    req = ProjectRequirement(
+        project_id=project.id,
+        requirement_text="Thiết bị Switch Layer 3",
+        requirement_spec="Hỗ trợ tối thiểu 24 cổng 10/100/1000Mbps POE+",
+        row_index=1
+    )
+    db_session.add(req)
+    db_session.commit()
+
+    responder = AIResponder(db=db_session, hindsight_client=mock_hindsight)
+
+    # Giả lập Hindsight trả về kết quả
+    mock_recall_results = {
+        "results": [
+            {
+                "text": "Catalyst 9300 has 24 PoE+ ports.",
+                "document_id": "cisco_cat9300_spec",
+                "metadata": {"vendor_name": "Cisco"}
+            }
+        ]
+    }
+
+    with patch.object(responder, "_call_hindsight_recall", return_value=mock_recall_results) as mock_recall:
+        responder.respond_to_requirement(str(req.id), vendor_name="Cisco")
+        
+        # Kiểm chứng query truyền vào _call_hindsight_recall chứa cả 2 cột gộp lại
+        mock_recall.assert_any_call("Thiết bị Switch Layer 3 - Hỗ trợ tối thiểu 24 cổng 10/100/1000Mbps POE+", "vendor-cisco")
+
+

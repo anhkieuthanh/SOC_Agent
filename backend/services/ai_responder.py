@@ -75,10 +75,15 @@ class AIResponder:
         
         exp_bank = "bank-experience"
         
+        # Gộp cột "Mô tả" và "thông số" làm câu truy vấn Hindsight
+        query_text = requirement.requirement_text
+        if requirement.requirement_spec:
+            query_text += f" - {requirement.requirement_spec}"
+
         results = []
         for b_id in [vendor_bank, cust_bank, exp_bank]:
             try:
-                recall_data = self._call_hindsight_recall(requirement.requirement_text, b_id)
+                recall_data = self._call_hindsight_recall(query_text, b_id)
                 b_results = recall_data.get("results", [])
                 results.extend(b_results)
             except Exception as e:
