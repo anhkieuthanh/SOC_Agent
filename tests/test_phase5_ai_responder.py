@@ -264,4 +264,56 @@ def test_respond_to_requirement_llm_refinement(db_session: Session):
     assert "12.4kW" in req.response_text
 
 
+def test_respond_to_requirement_with_llm_proven_heading(db_session: Session):
+    """Verify that AIResponder extracts and cleans proven_heading returned by LLM"""
+    mock_hindsight = MagicMock()
+    project = Project(
+        name="Test Heading Project",
+        customer_name="Customer Omega",
+        target_vendor="Cisco",
+        column_mapping={}
+    )
+    db_session.add(project)
+    db_session.commit()
+
+    req = ProjectRequirement(
+        project_id=project.id,
+        requirement_text="Yêu cầu hệ thống hỗ trợ Modbus TCP",
+        sheet_name="Sheet1",
+        row_index=1
+    )
+    db_session.add(req)
+    db_session.commit()
+
+    responder = AIResponder(db=db_session, hindsight_client=mock_hindsight)
+
+    mock_recall_results = {
+        "results": [
+            {
+                "text": "Catalyst supports Modbus TCP protocol.",
+                "document_id": "cisco_cat9300_spec_page_2",
+                "metadata": {"vendor_name": "Cisco", "page": "2", "heading": "Old Heading"}
+            }
+        ]
+    }
+
+    mock_llm_response = {
+        "compliance_status": "YES",
+        "refined_bid_spec": "Modbus TCP",
+        "response_text": "Hỗ trợ Modbus TCP đầy đủ.",
+        "source_chunk_index": 0,
+        "proven_heading": "### 4.2.3 Modbus TCP Protocol Specs"
+    }
+
+    with patch.object(responder, "_call_hindsight_recall", return_value=mock_recall_results), \
+         patch.object(responder, "_call_llm_completion", return_value=mock_llm_response):
+        responder.respond_to_requirement(str(req.id), vendor_name="Cisco")
+
+    db_session.refresh(req)
+    assert req.compliance_status == "YES"
+    # Heading should be cleaned (### removed) and matched
+    assert req.reference_text == 'Tham chiếu tài liệu "cisco_cat9300_spec" trang 2 mục 4.2.3 Modbus TCP Protocol Specs'
+
+
+
 
