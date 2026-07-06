@@ -259,12 +259,13 @@ class AIResponder:
                 if target_chunk:
                     doc_id_val = target_chunk.get("document_id")
                     if doc_id_val:
-                        vendor_doc = self.db.query(VendorDocument).filter(VendorDocument.hindsight_doc_id == doc_id_val).first()
+                        clean_doc_id = re.sub(r'_page_\d+$', '', doc_id_val)
+                        vendor_doc = self.db.query(VendorDocument).filter(VendorDocument.hindsight_doc_id == clean_doc_id).first()
                         if vendor_doc:
                             best_ref_doc_name = vendor_doc.document_name
                             best_ref_doc_name = os.path.splitext(best_ref_doc_name)[0]
                         else:
-                            best_ref_doc_name = doc_id_val.replace(".md", "")
+                            best_ref_doc_name = clean_doc_id.replace(".md", "")
                     
                     # Lấy chỉ số trang từ chunk_id bằng regex (index_0-based + 1)
                     chunk_id_val = target_chunk.get("chunk_id") or ""
@@ -318,12 +319,13 @@ class AIResponder:
             if target_chunk:
                 doc_id_val = target_chunk.get("document_id")
                 if doc_id_val:
-                    vendor_doc = self.db.query(VendorDocument).filter(VendorDocument.hindsight_doc_id == doc_id_val).first()
+                    clean_doc_id = re.sub(r'_page_\d+$', '', doc_id_val)
+                    vendor_doc = self.db.query(VendorDocument).filter(VendorDocument.hindsight_doc_id == clean_doc_id).first()
                     if vendor_doc:
                         best_ref_doc_name = vendor_doc.document_name
                         best_ref_doc_name = os.path.splitext(best_ref_doc_name)[0]
                     else:
-                        best_ref_doc_name = doc_id_val.replace(".md", "")
+                        best_ref_doc_name = clean_doc_id.replace(".md", "")
                 
                 chunk_id_val = target_chunk.get("chunk_id") or ""
                 match = re.search(r'_(\d+)$', chunk_id_val)
@@ -359,7 +361,8 @@ class AIResponder:
         # 3. Tạo trích dẫn nguồn (RequirementReference) trong DB
         for doc_id in doc_ids:
             # So khớp mã tài liệu của Hindsight với bảng VendorDocument trong DB
-            vendor_doc = self.db.query(VendorDocument).filter(VendorDocument.hindsight_doc_id == doc_id).first()
+            clean_doc_id = re.sub(r'_page_\d+$', '', doc_id) if doc_id else ""
+            vendor_doc = self.db.query(VendorDocument).filter(VendorDocument.hindsight_doc_id == clean_doc_id).first()
             if vendor_doc:
                 # Kiểm tra xem đã tồn tại trích dẫn này chưa để tránh trùng lặp
                 existing_ref = (
