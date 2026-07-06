@@ -97,3 +97,49 @@ def test_ingestion_duplicate_check_and_parsing(db_session: Session):
     mock_storage.upload_file.assert_not_called()
     ingestor._call_llamaparse_api.assert_not_called()
     mock_hindsight.upload_document.assert_not_called()
+
+def test_llamaparse_api_page_joining(db_session: Session):
+    """Test that _call_llamaparse_api joins pages with horizontal rules"""
+    from unittest.mock import patch, MagicMock
+    import json
+
+    mock_storage = MagicMock()
+    mock_hindsight = MagicMock()
+    ingestor = VendorDocumentIngestor(
+        db=db_session,
+        storage_client=mock_storage,
+        hindsight_client=mock_hindsight
+    )
+
+    # Simulating 3 urlopen responses sequentially
+    # Response 1: upload -> returns file id
+    resp_upload = MagicMock()
+    resp_upload.read.return_value = json.dumps({"id": "file_123"}).encode("utf-8")
+    resp_upload.__enter__.return_value = resp_upload
+    
+    # Response 2: parse -> returns job id
+    resp_parse = MagicMock()
+    resp_parse.read.return_value = json.dumps({"id": "job_123"}).encode("utf-8")
+    resp_parse.__enter__.return_value = resp_parse
+    
+    # Response 3: status -> returns markdown with pages
+    resp_status = MagicMock()
+    resp_status.status = 200
+    resp_status.read.return_value = json.dumps({
+        "job": {"status": "COMPLETED"},
+        "markdown": {
+            "pages": [
+                {"markdown": "Page 1 Content"},
+                {"markdown": "Page 2 Content"}
+            ]
+        }
+    }).encode("utf-8")
+    resp_status.__enter__.return_value = resp_status
+
+    with patch("urllib.request.urlopen") as mock_urlopen:
+        mock_urlopen.side_effect = [resp_upload, resp_parse, resp_status]
+        
+        result = ingestor._call_llamaparse_api(b"dummy pdf bytes", "test.pdf", "mock_key")
+        
+        # Verify page separator \n\n---\n\n is used
+        assert result == "Page 1 Content\n\n---\n\nPage 2 Content"

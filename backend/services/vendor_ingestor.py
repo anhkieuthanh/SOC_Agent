@@ -216,7 +216,7 @@ class VendorDocumentIngestor:
                             if status in ("COMPLETED", "SUCCESS"):
                                 markdown_data = result_data.get("markdown", {})
                                 pages = markdown_data.get("pages", []) if markdown_data else []
-                                return "\n\n".join(page.get("markdown", "") for page in pages)
+                                return "\n\n---\n\n".join(page.get("markdown", "") for page in pages)
                             elif status in ("FAILED", "ERROR"):
                                 error_msg = result_data.get("job", {}).get("error_message") or "Unknown error"
                                 raise RuntimeError(f"LlamaParse job failed: {error_msg}")
