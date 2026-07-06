@@ -33,6 +33,7 @@ class VendorDocumentResponse(BaseModel):
     file_hash: str
     is_archived: bool
     ingestion_status: Optional[str] = None
+    progress_step: Optional[str] = None
     ingestion_error: Optional[str] = None
     uploaded_at: datetime
 

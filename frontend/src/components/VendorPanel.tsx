@@ -18,6 +18,7 @@ interface VendorDoc {
   file_hash: string;
   is_archived: boolean;
   ingestion_status: string | null;
+  progress_step: string | null;
   ingestion_error: string | null;
   uploaded_at: string;
 }
@@ -301,7 +302,7 @@ export const VendorPanel: React.FC = () => {
                             <div className="doc-meta">
                               <div className={`ingestion-badge ${doc.ingestion_status?.toLowerCase() || ''}`}>
                                 {getStatusIcon(doc.ingestion_status)}
-                                <span>{getStatusLabel(doc.ingestion_status)}</span>
+                                <span>{doc.ingestion_status === 'PROCESSING' && doc.progress_step ? doc.progress_step : getStatusLabel(doc.ingestion_status)}</span>
                               </div>
                               {doc.ingestion_status === 'FAILED' && doc.ingestion_error && (
                                 <span className="error-tooltip" title={doc.ingestion_error}>

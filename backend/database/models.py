@@ -94,6 +94,7 @@ class VendorDocument(Base):
     file_hash = Column(String(64), nullable=False)
     is_archived = Column(Boolean, default=False)
     ingestion_status = Column(String(50), default="PENDING")  # PENDING, PROCESSING, COMPLETED, FAILED
+    progress_step = Column(String(100), default="Chờ xử lý")
     ingestion_error = Column(TEXT, nullable=True)  # Chi tiết lỗi nếu FAILED
     uploaded_at = Column(DateTime, default=datetime.utcnow)
     content_hash = Column(String(64), nullable=True)

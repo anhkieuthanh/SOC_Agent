@@ -464,6 +464,7 @@ def ingest_vendor_document_task(document_id: str, vendor_name: str, document_nam
 
         # Cập nhật trạng thái → PROCESSING
         doc.ingestion_status = "PROCESSING"
+        doc.progress_step = "Đang tải tệp tin từ kho lưu trữ..."
         db.commit()
 
         # Khởi tạo MinIO storage client
@@ -515,6 +516,8 @@ def ingest_vendor_document_task(document_id: str, vendor_name: str, document_nam
         last_error = None
 
         if active_key:
+            doc.progress_step = "Đang phân tích cú pháp (LlamaParse)..."
+            db.commit()
             try:
                 parsed_markdown = ingestor._call_llamaparse_api(file_bytes, document_name, active_key)
             except Exception as e:
@@ -525,6 +528,8 @@ def ingest_vendor_document_task(document_id: str, vendor_name: str, document_nam
                 parsed_markdown = None
 
         if not parsed_markdown:
+            doc.progress_step = "Đang phân tích cú pháp (Local Fallback)..."
+            db.commit()
             # Fallback 1: Local Docx parser
             if ext == ".docx":
                 try:
@@ -547,6 +552,8 @@ def ingest_vendor_document_task(document_id: str, vendor_name: str, document_nam
                     raise RuntimeError("Failed to parse document: LlamaParse keys are exhausted and local markitdown failed.")
 
         # Lập chỉ mục Vector trên Hindsight
+        doc.progress_step = "Đang lập chỉ mục Hindsight..."
+        db.commit()
         file_hash = hashlib.sha256(file_bytes).hexdigest()
         hindsight_doc_id = hindsight.upload_document(
             filename=f"{file_hash}.md",
@@ -558,6 +565,7 @@ def ingest_vendor_document_task(document_id: str, vendor_name: str, document_nam
         doc.hindsight_doc_id = hindsight_doc_id
         doc.content_hash = hashlib.sha256(parsed_markdown.encode('utf-8')).hexdigest()
         doc.ingestion_status = "COMPLETED"
+        doc.progress_step = "Hoàn thành"
         doc.ingestion_error = None
         db.commit()
 
@@ -568,7 +576,8 @@ def ingest_vendor_document_task(document_id: str, vendor_name: str, document_nam
             failed_doc = db.query(VendorDocument).filter(VendorDocument.id == doc_uuid).first()
             if failed_doc:
                 failed_doc.ingestion_status = "FAILED"
-                failed_doc.ingestion_error = str(e)[:500]
+                failed_doc.progress_step = "Lỗi nạp"
+                failed_doc.ingestion_error = str(e)
                 db.commit()
         except Exception:
             pass
