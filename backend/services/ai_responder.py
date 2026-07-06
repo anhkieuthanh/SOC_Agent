@@ -211,7 +211,8 @@ class AIResponder:
                 "  \"compliance_status\": \"YES\" | \"NO\" | \"PARTIAL\" | \"NO_DATA\",\n"
                 "  \"refined_bid_spec\": \"Thông số đáp ứng thực tế của thiết bị một cách cực kỳ ngắn gọn, ví dụ: '12.4kW' hoặc '10GbE', không dài dòng giải thích.\",\n"
                 "  \"response_text\": \"Giải trình ngắn gọn bằng tiếng Việt chứng minh sự đáp ứng.\",\n"
-                "  \"source_chunk_index\": <chỉ số (0-based) của 'ĐOẠN VĂN BẢN' mà bạn đã dùng để lấy thông tin trả lời, ví dụ: 0 hoặc 1. Trả về null nếu không dùng đoạn nào>\n"
+                "  \"source_chunk_index\": <chỉ số (0-based) của 'ĐOẠN VĂN BẢN' mà bạn đã dùng để lấy thông tin trả lời, ví dụ: 0 hoặc 1. Trả về null nếu không dùng đoạn nào>,\n"
+                "  \"proven_heading\": \"Tiêu đề mục nhỏ nhất (ví dụ: '## 4.2.1 Giao thức Modbus' hoặc '### 5.1 Cổng giao tiếp') chứa thông tin đối chiếu này. Quét ngược lên phía trên các đoạn văn bản được chọn để tìm tiêu đề gần nhất bắt đầu bằng ký tự '#'. Nếu tiêu đề bắt đầu ở trang trước đó (không nằm trong đoạn trích), hãy suy luận logic và trả về đề mục chính xác. Nếu không tìm thấy, trả về 'Tổng quan'.\"\n"
                 "}\n\n"
                 "Quy tắc tinh chỉnh refined_bid_spec:\n"
                 "- Trích xuất ĐÚNG và CHỈ thông số đáp ứng thực tế của thiết bị từ tài liệu hãng phù hợp với yêu cầu.\n"
@@ -281,7 +282,11 @@ class AIResponder:
                             best_ref_page = int(meta["page"])
                         except (ValueError, TypeError):
                             best_ref_page = meta["page"]
-                    if meta.get("heading"):
+                    # Thử lấy heading được LLM tự động trích xuất trước, nếu không có mới dùng metadata thô
+                    llm_heading = llm_response.get("proven_heading", "") if llm_response else ""
+                    if llm_heading:
+                        best_ref_heading = re.sub(r'^(#+)\s*', '', llm_heading).strip()
+                    elif meta.get("heading"):
                         best_ref_heading = meta["heading"]
 
                 # Đóng gói kết quả tham chiếu chỉ cho trạng thái YES hoặc PARTIAL
