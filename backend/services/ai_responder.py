@@ -141,20 +141,6 @@ class AIResponder:
                 results.remove(best_item)
                 results.insert(0, best_item)
 
-            first_item = results[0]
-            doc_id_val = first_item.get("document_id")
-            if doc_id_val:
-                vendor_doc = self.db.query(VendorDocument).filter(VendorDocument.hindsight_doc_id == doc_id_val).first()
-                if vendor_doc:
-                    best_ref_doc_name = vendor_doc.document_name
-                    best_ref_doc_name = os.path.splitext(best_ref_doc_name)[0]
-                else:
-                    best_ref_doc_name = doc_id_val.replace(".md", "")
-            
-            meta = first_item.get("metadata", {}) or {}
-            best_ref_page = meta.get("page", 1)
-            best_ref_heading = meta.get("heading", "Tổng quan")
-
         for item in results:
             text = item.get("text", "")
             doc_id_val = item.get("document_id")
@@ -176,8 +162,6 @@ class AIResponder:
         else:
             status = "YES"
 
-        ref_citation = f'Tham chiếu tài liệu "{best_ref_doc_name}" trang {best_ref_page} mục {best_ref_heading}'
-
         bid_spec_val = "-"
         if matched_texts:
             first_match = matched_texts[0]
@@ -189,14 +173,20 @@ class AIResponder:
         # LLM Refinement Flow
         llm_success = False
         if best_item:
+            # Tạo danh sách các đoạn trích dẫn để gửi cho LLM chọn lọc
+            snippets_text = ""
+            for idx, item in enumerate(results[:5]):
+                snippets_text += f"--- ĐOẠN VĂN BẢN {idx} ---\n{item.get('text', '')}\n\n"
+
             system_prompt = (
                 "Bạn là một chuyên gia đối chiếu thông số kỹ thuật thầu. Hãy so sánh yêu cầu kỹ thuật của hồ sơ mời thầu (RFP) "
-                "với thông số kỹ thuật thực tế của thiết bị hãng được trích xuất từ tài liệu để kiểm tra tính đáp ứng.\n\n"
+                "với các đoạn văn bản hãng trích xuất từ tài liệu để kiểm tra tính đáp ứng.\n\n"
                 "Hãy trả về kết quả dưới dạng một đối tượng JSON duy nhất có định dạng sau:\n"
                 "{\n"
                 "  \"compliance_status\": \"YES\" | \"NO\" | \"PARTIAL\" | \"NO_DATA\",\n"
                 "  \"refined_bid_spec\": \"Thông số đáp ứng thực tế của thiết bị một cách cực kỳ ngắn gọn, ví dụ: '12.4kW' hoặc '10GbE', không dài dòng giải thích.\",\n"
-                "  \"response_text\": \"Giải trình ngắn gọn bằng tiếng Việt chứng minh sự đáp ứng.\"\n"
+                "  \"response_text\": \"Giải trình ngắn gọn bằng tiếng Việt chứng minh sự đáp ứng.\",\n"
+                "  \"source_chunk_index\": <chỉ số (0-based) của 'ĐOẠN VĂN BẢN' mà bạn đã dùng để lấy thông tin trả lời, ví dụ: 0 hoặc 1. Trả về null nếu không dùng đoạn nào>\n"
                 "}\n\n"
                 "Quy tắc tinh chỉnh refined_bid_spec:\n"
                 "- Trích xuất ĐÚNG và CHỈ thông số đáp ứng thực tế của thiết bị từ tài liệu hãng phù hợp với yêu cầu.\n"
@@ -205,8 +195,8 @@ class AIResponder:
             
             user_prompt = (
                 f"Yêu cầu thầu (Mô tả): {requirement.requirement_text}\n"
-                f"Thông số yêu cầu: {requirement.requirement_spec or 'Không có thông số cụ thể'}\n"
-                f"Thông số thiết bị hãng trích xuất từ tài liệu: {best_item.get('text', '')}"
+                f"Thông số yêu cầu: {requirement.requirement_spec or 'Không có thông số cụ thể'}\n\n"
+                f"Các đoạn tài liệu hãng trích xuất từ Hindsight:\n{snippets_text}"
             )
             
             llm_response = self._call_llm_completion(system_prompt, user_prompt)
@@ -217,22 +207,106 @@ class AIResponder:
                 bid_spec_val = llm_response.get("refined_bid_spec", "-")
                 llm_response_text = llm_response.get("response_text", "")
                 
+                # Xác định chunk mục tiêu dựa trên phản hồi của LLM hoặc fallback
+                source_idx = llm_response.get("source_chunk_index")
+                target_chunk = None
+                if source_idx is not None and isinstance(source_idx, int) and 0 <= source_idx < len(results):
+                    target_chunk = results[source_idx]
+                else:
+                    # Fallback quét tìm chunk đầu tiên có document_id
+                    for item in results:
+                        if item.get("document_id"):
+                            target_chunk = item
+                            break
+                
+                # Trích xuất thông tin tham chiếu từ target_chunk
+                best_ref_doc_name = None
+                best_ref_page = 1
+                best_ref_heading = "Tổng quan"
+                
+                if target_chunk:
+                    doc_id_val = target_chunk.get("document_id")
+                    if doc_id_val:
+                        vendor_doc = self.db.query(VendorDocument).filter(VendorDocument.hindsight_doc_id == doc_id_val).first()
+                        if vendor_doc:
+                            best_ref_doc_name = vendor_doc.document_name
+                            best_ref_doc_name = os.path.splitext(best_ref_doc_name)[0]
+                        else:
+                            best_ref_doc_name = doc_id_val.replace(".md", "")
+                    
+                    # Lấy chỉ số trang từ chunk_id bằng regex (index_0-based + 1)
+                    chunk_id_val = target_chunk.get("chunk_id") or ""
+                    match = re.search(r'_(\d+)$', chunk_id_val)
+                    if match:
+                        best_ref_page = int(match.group(1)) + 1
+                    
+                    # Ưu tiên page/heading từ metadata của chunk nếu có
+                    meta = target_chunk.get("metadata", {}) or {}
+                    if meta.get("page") is not None:
+                        best_ref_page = meta["page"]
+                    if meta.get("heading"):
+                        best_ref_heading = meta["heading"]
+
+                # Đóng gói kết quả tham chiếu
+                if best_ref_doc_name:
+                    ref_citation = f'Tham chiếu tài liệu "{best_ref_doc_name}" trang {best_ref_page} mục {best_ref_heading}'
+                    requirement.reference_text = ref_citation
+                    requirement.response_text = f"Dựa trên tài liệu chính thức của hãng {vendor_name} ({ref_citation}):\n{llm_response_text}"
+                else:
+                    requirement.reference_text = None
+                    requirement.response_text = f"Dựa trên tài liệu chính thức của hãng {vendor_name}:\n{llm_response_text}"
+                
                 requirement.compliance_status = status
                 requirement.approval_status = "PENDING"
                 requirement.requirement_spec = requirement.requirement_text
                 requirement.bid_spec = bid_spec_val
-                requirement.reference_text = ref_citation
-                requirement.response_text = f"Dựa trên tài liệu chính thức của hãng {vendor_name} ({ref_citation}):\n{llm_response_text}"
                 self.db.commit()
                 llm_success = True
 
         if not llm_success:
+            # Fallback khi LLM lỗi
+            best_ref_doc_name = None
+            best_ref_page = 1
+            best_ref_heading = "Tổng quan"
+            target_chunk = None
+            for item in results:
+                if item.get("document_id"):
+                    target_chunk = item
+                    break
+            
+            if target_chunk:
+                doc_id_val = target_chunk.get("document_id")
+                if doc_id_val:
+                    vendor_doc = self.db.query(VendorDocument).filter(VendorDocument.hindsight_doc_id == doc_id_val).first()
+                    if vendor_doc:
+                        best_ref_doc_name = vendor_doc.document_name
+                        best_ref_doc_name = os.path.splitext(best_ref_doc_name)[0]
+                    else:
+                        best_ref_doc_name = doc_id_val.replace(".md", "")
+                
+                chunk_id_val = target_chunk.get("chunk_id") or ""
+                match = re.search(r'_(\d+)$', chunk_id_val)
+                if match:
+                    best_ref_page = int(match.group(1)) + 1
+                
+                meta = target_chunk.get("metadata", {}) or {}
+                if meta.get("page") is not None:
+                    best_ref_page = meta["page"]
+                if meta.get("heading"):
+                    best_ref_heading = meta["heading"]
+
+            if best_ref_doc_name:
+                ref_citation = f'Tham chiếu tài liệu "{best_ref_doc_name}" trang {best_ref_page} mục {best_ref_heading}'
+                requirement.reference_text = ref_citation
+                requirement.response_text = f"Dựa trên tài liệu chính thức của hãng {vendor_name} ({ref_citation}):\n" + "\n".join([f"- {txt}" for txt in matched_texts])
+            else:
+                requirement.reference_text = None
+                requirement.response_text = f"Dựa trên tài liệu chính thức của hãng {vendor_name}:\n" + "\n".join([f"- {txt}" for txt in matched_texts])
+                
             requirement.compliance_status = status
             requirement.approval_status = "PENDING"
             requirement.requirement_spec = requirement.requirement_text
             requirement.bid_spec = bid_spec_val
-            requirement.reference_text = ref_citation
-            requirement.response_text = f"Dựa trên tài liệu chính thức của hãng {vendor_name}:\n" + "\n".join([f"- {txt}" for txt in matched_texts])
             self.db.commit()
 
         # 3. Tạo trích dẫn nguồn (RequirementReference) trong DB
