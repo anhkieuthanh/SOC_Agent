@@ -73,7 +73,7 @@ class HindsightClient:
                 
             items.append({
                 "content": page_content,
-                "document_id": filename,
+                "document_id": f"{filename}_page_{page_num}",
                 "timestamp": "unset",
                 "metadata": {
                     "vendor_name": vendor_name,
@@ -97,9 +97,7 @@ class HindsightClient:
         
         try:
             with urllib.request.urlopen(req) as response:
-                res_data = json.loads(response.read().decode('utf-8'))
-                if "ids" in res_data and res_data["ids"]:
-                    return res_data["ids"][0]
+                # We always return filename as the base document ID to store in the DB
                 return filename
         except HTTPError as e:
             error_msg = e.read().decode('utf-8')
@@ -150,28 +148,48 @@ class HindsightClient:
 
     def delete_document(self, document_id: str, bank_id: str = "default") -> None:
         """Xóa tài liệu và các vector lưu trữ tương ứng khỏi Hindsight."""
-        url = f"{self.base_url}/v1/default/banks/{bank_id}/documents/{document_id}"
-        headers = {
-            "Authorization": f"Bearer {self.api_key}"
-        }
-        req = urllib.request.Request(
-            url,
-            headers=headers,
-            method="DELETE"
-        )
+        # 1. Lấy danh sách các tài liệu trong bank để quét theo prefix
         try:
-            with urllib.request.urlopen(req) as response:
-                if response.status not in (200, 204):
-                    raise RuntimeError(f"Unexpected status: {response.status}")
-        except HTTPError as e:
-            if e.code != 404:
-                error_msg = e.read().decode('utf-8')
-                raise RuntimeError(f"Hindsight delete failed with status {e.code}: {error_msg}") from e
+            docs_data = self.list_documents(bank_id)
+            doc_items = docs_data.get("items", [])
         except Exception as e:
-            raise RuntimeError(f"Hindsight connection failed during delete: {e}") from e
+            # Fallback: nếu list thất bại, chỉ cố gắng xóa ID gốc
+            print(f"Warning: Failed to list documents for prefix cleanup: {e}")
+            doc_items = [{"id": document_id}]
+            
+        target_ids = []
+        for item in doc_items:
+            item_id = item.get("id") or ""
+            if item_id == document_id or item_id.startswith(f"{document_id}_page_"):
+                target_ids.append(item_id)
+                
+        if not target_ids:
+            target_ids = [document_id] # Fallback
+            
+        for t_id in target_ids:
+            url = f"{self.base_url}/v1/default/banks/{bank_id}/documents/{t_id}"
+            headers = {
+                "Authorization": f"Bearer {self.api_key}"
+            }
+            req = urllib.request.Request(
+                url,
+                headers=headers,
+                method="DELETE"
+            )
+            try:
+                with urllib.request.urlopen(req) as response:
+                    if response.status not in (200, 204):
+                        raise RuntimeError(f"Unexpected status: {response.status}")
+            except HTTPError as e:
+                if e.code != 404:
+                    error_msg = e.read().decode('utf-8')
+                    raise RuntimeError(f"Hindsight delete failed for {t_id} with status {e.code}: {error_msg}") from e
+            except Exception as e:
+                raise RuntimeError(f"Hindsight connection failed during delete for {t_id}: {e}") from e
 
     def get_document(self, document_id: str, bank_id: str = "default") -> dict:
         """Lấy thông tin chi tiết tài liệu từ Hindsight."""
+        # Thử lấy trực tiếp document_id (trong trường hợp là single page hoặc được upload thẳng)
         url = f"{self.base_url}/v1/default/banks/{bank_id}/documents/{document_id}"
         headers = {
             "Authorization": f"Bearer {self.api_key}"
@@ -185,6 +203,55 @@ class HindsightClient:
             with urllib.request.urlopen(req) as response:
                 return json.loads(response.read().decode('utf-8'))
         except HTTPError as e:
+            if e.code == 404:
+                # Tìm tất cả tài liệu có prefix là document_id_page_
+                try:
+                    docs_data = self.list_documents(bank_id)
+                    doc_items = docs_data.get("items", [])
+                except Exception:
+                    raise RuntimeError(f"Hindsight get failed with status {e.code}: {e.reason}") from e
+
+                # Sắp xếp các page theo số trang
+                page_docs = []
+                for item in doc_items:
+                    item_id = item.get("id") or ""
+                    if item_id.startswith(f"{document_id}_page_"):
+                        # Trích xuất số trang
+                        try:
+                            page_num = int(item_id.split("_page_")[-1])
+                        except ValueError:
+                            page_num = 9999
+                        page_docs.append((page_num, item_id))
+                
+                if not page_docs:
+                    raise RuntimeError(f"Hindsight get failed with status {e.code}: {e.reason}") from e
+                
+                page_docs.sort()
+                
+                # Fetch từng page và gộp lại
+                import hashlib
+                full_text_list = []
+                total_memory_count = 0
+                created_at = None
+                
+                for _, p_id in page_docs:
+                    try:
+                        p_doc = self.get_document(p_id, bank_id)
+                        full_text_list.append(p_doc.get("original_text") or "")
+                        total_memory_count += p_doc.get("memory_unit_count") or 0
+                        if not created_at:
+                            created_at = p_doc.get("created_at")
+                    except Exception:
+                        pass
+                
+                full_text = "\n\n---\n\n".join(full_text_list)
+                return {
+                    "id": document_id,
+                    "original_text": full_text,
+                    "content_hash": hashlib.sha256(full_text.encode('utf-8')).hexdigest(),
+                    "memory_unit_count": total_memory_count,
+                    "created_at": created_at
+                }
             raise RuntimeError(f"Hindsight get failed with status {e.code}: {e.reason}") from e
         except Exception as e:
             raise RuntimeError(f"Hindsight connection failed during get: {e}") from e
