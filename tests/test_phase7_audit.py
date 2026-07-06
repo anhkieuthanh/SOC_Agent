@@ -219,7 +219,9 @@ async def test_vendor_document_delete_flow(mock_hindsight, mock_storage, async_d
     
     # Kiểm tra đã gọi s3_client và hindsight
     mock_st_instance.delete_file.assert_called_once_with("vendor-docs", "Juniper/hash2.pdf")
-    mock_hs_instance.delete_document.assert_called_once_with("hs_doc_2", "vendor-juniper")
+    assert mock_hs_instance.delete_document.call_count == 2
+    mock_hs_instance.delete_document.assert_any_call("hs_doc_1", "vendor-cisco")
+    mock_hs_instance.delete_document.assert_any_call("hs_doc_2", "vendor-juniper")
 
 
 @pytest.mark.asyncio

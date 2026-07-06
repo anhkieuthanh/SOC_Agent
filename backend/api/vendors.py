@@ -292,8 +292,16 @@ async def delete_vendor_document(document_id: str, db: AsyncSession = Depends(ge
     in_use = ref_check.scalars().first() is not None
 
     if in_use:
-        # XÓA MỀM (Soft-delete): Chỉ đánh dấu lưu trữ
+        # XÓA MỀM (Soft-delete): Chỉ đánh dấu lưu trữ và xóa khỏi Hindsight
         doc.is_archived = True
+        if doc.hindsight_doc_id:
+            try:
+                hindsight = HindsightClient()
+                bank_id = get_bank_id_for_vendor(doc.vendor_name)
+                hindsight.delete_document(doc.hindsight_doc_id, bank_id)
+            except Exception as e:
+                print(f"Warning: Failed to delete soft-deleted document {doc.hindsight_doc_id} from Hindsight: {e}")
+
         await log_audit_event_async(
             db,
             event_type="DOC_SOFT_DELETE",
@@ -304,7 +312,7 @@ async def delete_vendor_document(document_id: str, db: AsyncSession = Depends(ge
         await db.commit()
         return {
             "status": "soft_deleted",
-            "message": "Document is currently in use. Soft-deleted instead of hard deletion."
+            "message": "Document is currently in use. Soft-deleted instead of hard deletion. Deleted from index."
         }
     else:
         # XÓA CỨNG (Hard-delete): Xóa hoàn toàn khỏi Postgres, MinIO và Hindsight
