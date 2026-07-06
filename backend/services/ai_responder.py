@@ -297,7 +297,6 @@ class AIResponder:
                 
                 requirement.compliance_status = status
                 requirement.approval_status = "PENDING"
-                requirement.requirement_spec = requirement.requirement_text
                 requirement.bid_spec = bid_spec_val
                 requirement.processing_log = "\n".join(logs_list)
                 self.db.commit()
@@ -360,7 +359,6 @@ class AIResponder:
                 
             requirement.compliance_status = status
             requirement.approval_status = "PENDING"
-            requirement.requirement_spec = requirement.requirement_text
             requirement.bid_spec = bid_spec_val
             requirement.processing_log = "\n".join(logs_list)
             self.db.commit()
