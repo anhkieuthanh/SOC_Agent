@@ -67,7 +67,7 @@ class AIResponder:
             requirement.compliance_status = "NO_DATA"
             requirement.requirement_spec = requirement.requirement_text
             requirement.bid_spec = "-"
-            requirement.reference_text = "Không có tài liệu tham chiếu."
+            requirement.reference_text = None
             requirement.response_text = "Không có thông tin dòng sản phẩm tham chiếu. Vui lòng bổ sung tài liệu."
             requirement.processing_log = "\n".join(logs_list)
             self.db.commit()
@@ -110,7 +110,7 @@ class AIResponder:
             requirement.compliance_status = "NO_DATA"
             requirement.requirement_spec = requirement.requirement_text
             requirement.bid_spec = "—"
-            requirement.reference_text = "Không tìm thấy tài liệu tham chiếu."
+            requirement.reference_text = None
             requirement.response_text = f"Không tìm thấy dữ liệu kỹ thuật của hãng {vendor_name} hỗ trợ yêu cầu này."
             requirement.processing_log = "\n".join(logs_list)
             self.db.commit()
@@ -147,7 +147,7 @@ class AIResponder:
                     requirement.compliance_status = "NO_DATA"
                     requirement.requirement_spec = requirement.requirement_text
                     requirement.bid_spec = "-"
-                    requirement.reference_text = "Không có tài liệu tham chiếu."
+                    requirement.reference_text = None
                     requirement.response_text = f"Không tìm thấy thông tin kỹ thuật tham chiếu cho dòng sản phẩm '{req_models}'. Vui lòng bổ sung tài liệu."
                     requirement.processing_log = "\n".join(logs_list)
                     self.db.commit()
@@ -251,11 +251,12 @@ class AIResponder:
                             target_chunk = item
                             break
                 
-                # Trích xuất thông tin tham chiếu từ target_chunk
-                best_ref_doc_name = None
-                best_ref_page = 1
-                best_ref_heading = "Tổng quan"
-                
+                if target_chunk and not target_chunk.get("document_id"):
+                    for item in results:
+                        if item.get("document_id"):
+                            target_chunk = item
+                            break
+
                 if target_chunk:
                     doc_id_val = target_chunk.get("document_id")
                     if doc_id_val:
@@ -283,14 +284,14 @@ class AIResponder:
                     if meta.get("heading"):
                         best_ref_heading = meta["heading"]
 
-                # Đóng gói kết quả tham chiếu
-                if best_ref_doc_name:
+                # Đóng gói kết quả tham chiếu chỉ cho trạng thái YES hoặc PARTIAL
+                if status in ["YES", "PARTIAL"] and best_ref_doc_name:
                     ref_citation = f'Tham chiếu tài liệu "{best_ref_doc_name}" trang {best_ref_page} mục {best_ref_heading}'
                     logs_list.append(f"  - Xác định tham chiếu thành công: '{ref_citation}'")
                     requirement.reference_text = ref_citation
                     requirement.response_text = f"Dựa trên tài liệu chính thức của hãng {vendor_name} ({ref_citation}):\n{llm_response_text}"
                 else:
-                    logs_list.append("  - Không xác định được tài liệu nguồn tham chiếu thô (ẩn tham chiếu)")
+                    logs_list.append(f"  - Ẩn/Không gán tham chiếu cho trạng thái '{status}'")
                     requirement.reference_text = None
                     requirement.response_text = f"Dựa trên tài liệu chính thức của hãng {vendor_name}:\n{llm_response_text}"
                 
@@ -316,6 +317,12 @@ class AIResponder:
                     target_chunk = item
                     break
             
+            if target_chunk and not target_chunk.get("document_id"):
+                for item in results:
+                    if item.get("document_id"):
+                        target_chunk = item
+                        break
+
             if target_chunk:
                 doc_id_val = target_chunk.get("document_id")
                 if doc_id_val:
@@ -341,13 +348,13 @@ class AIResponder:
                 if meta.get("heading"):
                     best_ref_heading = meta["heading"]
 
-            if best_ref_doc_name:
+            if status in ["YES", "PARTIAL"] and best_ref_doc_name:
                 ref_citation = f'Tham chiếu tài liệu "{best_ref_doc_name}" trang {best_ref_page} mục {best_ref_heading}'
                 logs_list.append(f"  - Xác định tham chiếu Fallback thành công: '{ref_citation}'")
                 requirement.reference_text = ref_citation
                 requirement.response_text = f"Dựa trên tài liệu chính thức của hãng {vendor_name} ({ref_citation}):\n" + "\n".join([f"- {txt}" for txt in matched_texts])
             else:
-                logs_list.append("  - Không xác định được tài liệu nguồn tham chiếu Fallback")
+                logs_list.append(f"  - Ẩn/Không gán tham chiếu Fallback cho trạng thái '{status}'")
                 requirement.reference_text = None
                 requirement.response_text = f"Dựa trên tài liệu chính thức của hãng {vendor_name}:\n" + "\n".join([f"- {txt}" for txt in matched_texts])
                 

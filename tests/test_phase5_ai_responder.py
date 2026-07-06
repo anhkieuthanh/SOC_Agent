@@ -117,7 +117,7 @@ def test_respond_to_requirement_missing_category_models(db_session: Session):
     assert req.compliance_status == "NO_DATA"
     assert "Không có thông tin dòng sản phẩm tham chiếu" in req.response_text
     assert req.bid_spec == "-"
-    assert req.reference_text == "Không có tài liệu tham chiếu."
+    assert req.reference_text is None
 
 
 def test_respond_to_requirement_no_hindsight_match_for_models(db_session: Session):
@@ -170,7 +170,7 @@ def test_respond_to_requirement_no_hindsight_match_for_models(db_session: Sessio
     assert req.compliance_status == "NO_DATA"
     assert "Không tìm thấy thông tin kỹ thuật tham chiếu cho dòng sản phẩm 'Catalyst 9300'" in req.response_text
     assert req.bid_spec == "-"
-    assert req.reference_text == "Không có tài liệu tham chiếu."
+    assert req.reference_text is None
 
 
 def test_respond_to_requirement_query_merging(db_session: Session):
