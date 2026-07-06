@@ -59,7 +59,6 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
   // Modal states
   const [modalOpen, setModalOpen] = useState(false);
   const [projectName, setProjectName] = useState('');
-  const [targetVendor, setTargetVendor] = useState('');
   const [availableVendors, setAvailableVendors] = useState<string[]>([]);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -83,7 +82,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
   const [previewItems, setPreviewItems] = useState<PreviewItem[]>([]);
   const [tempFilePath, setTempFilePath] = useState<string | null>(null);
   const [originalFilename, setOriginalFilename] = useState<string>('');
-  const [columnMappings, setColumnMappings] = useState<Record<string, { req_col: number; status_col: number; resp_col: number; skip: boolean }>>({});
+  const [columnMappings, setColumnMappings] = useState<Record<string, { req_col: number; status_col: number; resp_col: number; skip: boolean; vendor?: string; models?: string; }>>({});
+  const [globalReqCol, setGlobalReqCol] = useState<number>(-1);
+  const [globalStatusCol, setGlobalStatusCol] = useState<number>(-1);
+  const [globalRespCol, setGlobalRespCol] = useState<number>(-1);
 
   // Tab State: 'projects', 'customers', 'chatbot', 'vendors', or 'settings'
   const validTabs = ['projects', 'customers', 'chatbot', 'vendors', 'settings'] as const;
@@ -479,20 +481,26 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
         setOriginalFilename(data.original_filename || file.name);
         setPreviewItems(data.items);
 
-        // Khởi tạo column mappings mặc định từ candidate_mapping
-        const mappings: Record<string, { req_col: number; status_col: number; resp_col: number; skip: boolean }> = {};
+        const firstItem = data.items[0];
+        if (firstItem) {
+          setGlobalReqCol(firstItem.candidate_mapping.req_col);
+          setGlobalStatusCol(firstItem.candidate_mapping.status_col);
+          setGlobalRespCol(firstItem.candidate_mapping.resp_col);
+        }
+
+        // Khởi tạo column mappings mặc định từ candidate_mapping, đặt Hãng và Model trống
+        const mappings: Record<string, { req_col: number; status_col: number; resp_col: number; skip: boolean; vendor?: string; models?: string; }> = {};
         data.items.forEach((item) => {
           mappings[item.id] = {
             req_col: item.candidate_mapping.req_col,
             status_col: item.candidate_mapping.status_col,
             resp_col: item.candidate_mapping.resp_col,
             skip: item.skip,
+            vendor: '',
+            models: '',
           };
         });
         setColumnMappings(mappings);
-
-        // Tự động chuyển sang bước 2
-        setWizardStep(2);
       } catch (err: any) {
         setSubmitError(err.message || 'Không thể phân tích cấu trúc tệp.');
       } finally {
@@ -511,35 +519,89 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
     }));
   };
 
-  const handleColumnChange = (itemId: string, field: 'req_col' | 'status_col' | 'resp_col', value: number) => {
+
+
+  const handleVendorChange = (itemId: string, value: string) => {
     setColumnMappings((prev) => ({
       ...prev,
       [itemId]: {
         ...prev[itemId],
-        [field]: value,
+        vendor: value,
+      },
+    }));
+  };
+
+  const handleModelsChange = (itemId: string, value: string) => {
+    setColumnMappings((prev) => ({
+      ...prev,
+      [itemId]: {
+        ...prev[itemId],
+        models: value,
       },
     }));
   };
 
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!projectName || !selectedProjectCustomerId || !targetVendor || !tempFilePath) {
-      setSubmitError('Vui lòng điền đầy đủ thông tin và tải lên tệp RFP.');
-      return;
+    
+    // Frontend validation: Check that all unskipped items have brand and models filled
+    for (const item of previewItems) {
+      const mapping = columnMappings[item.id];
+      if (mapping && !mapping.skip) {
+        if (!mapping.vendor || !mapping.vendor.trim()) {
+          setSubmitError(`Vui lòng chọn Hãng sản xuất cho hạng mục "${item.name}".`);
+          return;
+        }
+        if (!mapping.models || !mapping.models.trim()) {
+          setSubmitError(`Vui lòng điền Dòng sản phẩm cho hạng mục "${item.name}".`);
+          return;
+        }
+      }
     }
 
     setSubmitting(true);
     setSubmitError(null);
 
-    const formData = new FormData();
-    formData.append('name', projectName);
-    formData.append('customer_id', selectedProjectCustomerId);
-    formData.append('target_vendor', targetVendor);
-    formData.append('temp_file_path', tempFilePath);
-    formData.append('rfp_original_filename', originalFilename);
-    formData.append('column_mapping', JSON.stringify(columnMappings));
-
     try {
+      if (!projectName || !selectedProjectCustomerId || !tempFilePath) {
+        throw new Error('Vui lòng điền đầy đủ thông tin và tải lên tệp RFP.');
+      }
+
+      const activeVendors = Object.values(columnMappings)
+        .filter(m => !m.skip && m.vendor)
+        .map(m => m.vendor!);
+      const primaryVendor = activeVendors[0] || 'generic';
+
+      const formData = new FormData();
+      formData.append('name', projectName);
+      formData.append('customer_id', selectedProjectCustomerId);
+      formData.append('target_vendor', primaryVendor);
+      
+      const activeModels = Object.values(columnMappings)
+        .filter(m => !m.skip && m.models)
+        .map(m => m.models!.trim())
+        .filter(Boolean);
+      const uniqueModels = Array.from(new Set(activeModels)).join(', ');
+      if (uniqueModels) {
+        formData.append('target_models', uniqueModels);
+      }
+      formData.append('temp_file_path', tempFilePath);
+      formData.append('rfp_original_filename', originalFilename || '');
+
+      const finalMappings: Record<string, { req_col: number; status_col: number; resp_col: number; skip: boolean; vendor?: string; models?: string; }> = {};
+      Object.keys(columnMappings).forEach((itemId) => {
+        const m = columnMappings[itemId];
+        finalMappings[itemId] = {
+          req_col: globalReqCol,
+          status_col: globalStatusCol,
+          resp_col: globalRespCol,
+          skip: m.skip,
+          vendor: m.vendor,
+          models: m.models,
+        };
+      });
+      formData.append('column_mapping', JSON.stringify(finalMappings));
+
       const response = await fetch('http://localhost:8000/api/projects', {
         method: 'POST',
         body: formData,
@@ -556,12 +618,14 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
       // Reset form
       setProjectName('');
       setSelectedProjectCustomerId('');
-      setTargetVendor('');
       setSelectedFile(null);
       setPreviewItems([]);
       setTempFilePath(null);
       setOriginalFilename('');
       setColumnMappings({});
+      setGlobalReqCol(-1);
+      setGlobalStatusCol(-1);
+      setGlobalRespCol(-1);
       setWizardStep(1);
       setModalOpen(false);
       
@@ -1119,7 +1183,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
           <div className="modal-content glass-card animate-in" style={{ maxWidth: wizardStep === 2 ? '900px' : '560px' }}>
             {/* Wizard Steps Indicator */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '20px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: wizardStep === 1 ? 'var(--color-primary)' : 'var(--text-secondary)', fontWeight: wizardStep === 1 ? 600 : 400 }}>
+              <div 
+                style={{ display: 'flex', alignItems: 'center', gap: '8px', color: wizardStep === 1 ? 'var(--color-primary)' : 'var(--text-secondary)', fontWeight: wizardStep === 1 ? 600 : 400, cursor: wizardStep === 2 ? 'pointer' : 'default' }}
+                onClick={() => { if (wizardStep === 2) setWizardStep(1); }}
+              >
                 <span style={{ width: '28px', height: '28px', borderRadius: '50%', background: wizardStep === 1 ? 'var(--color-primary)' : 'rgba(0,0,0,0.06)', color: wizardStep === 1 ? '#fff' : 'var(--text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: 700 }}>1</span>
                 <span>Thông tin &amp; Tải tệp</span>
               </div>
@@ -1158,110 +1225,132 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
                       ))}
                     </select>
                   </div>
-                  <div className="form-group">
-                    <label className="form-label">Hãng sản xuất mục tiêu</label>
-                    <select 
-                      className="form-input" 
-                      value={targetVendor} 
-                      onChange={(e) => setTargetVendor(e.target.value)}
-                      required
-                    >
-                      <option value="">-- Chọn hãng --</option>
-                      {availableVendors.map((v) => (
-                        <option key={v} value={v}>{v}</option>
-                      ))}
-                    </select>
-                  </div>
+                  {/* Hãng sản xuất mục tiêu được cấu hình riêng chi tiết cho từng hạng mục ở Bước 2 */}
+                  {/* Dòng sản phẩm được dời hoàn toàn sang Bước 2 cấu hình chi tiết theo hạng mục */}
                   
                   <div className="form-group" style={{ marginTop: '24px' }}>
                     <label className="form-label">Tài liệu yêu cầu thầu (RFP / RFI)</label>
-                    <div className="file-upload-zone">
-                      <input 
-                        type="file" 
-                        id="rfp-file-input"
-                        className="file-input-hidden" 
-                        accept=".xlsx,.xls,.docx" 
-                        onChange={handleFileChange}
-                      />
-                      <label htmlFor="rfp-file-input" className="file-upload-label">
-                        <Upload size={32} className="upload-icon" />
-                        <span className="upload-title">
-                          {selectedFile ? 'Chọn tệp khác' : 'Nhấp hoặc Kéo thả tệp vào đây'}
-                        </span>
-                        <span className="upload-subtitle">Chấp nhận tệp Excel (.xlsx, .xls) hoặc Word (.docx)</span>
-                      </label>
-                    </div>
-                    {selectedFile && (
-                      <div style={{ marginTop: '12px', display: 'flex', justifyContent: 'center' }}>
-                        <span className="file-name-selected">
+                    {!selectedFile ? (
+                      <div className="file-upload-zone">
+                        <input 
+                          type="file" 
+                          id="rfp-file-input"
+                          className="file-input-hidden" 
+                          accept=".xlsx,.xls,.docx" 
+                          onChange={handleFileChange}
+                        />
+                        <label htmlFor="rfp-file-input" className="file-upload-label">
+                          <Upload size={32} className="upload-icon" />
+                          <span className="upload-title">Nhấp hoặc Kéo thả tệp vào đây</span>
+                          <span className="upload-subtitle">Chấp nhận tệp Excel (.xlsx, .xls) hoặc Word (.docx)</span>
+                        </label>
+                      </div>
+                    ) : (
+                      <div style={{ padding: '16px', borderRadius: '12px', background: 'rgba(99,102,241,0.05)', border: '1px dashed var(--color-primary)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <span className="file-name-selected" style={{ fontWeight: 500, color: 'var(--text-primary)', margin: 0 }}>
                           📁 {selectedFile.name} ({(selectedFile.size / 1024).toFixed(1)} KB)
                         </span>
+                        <button type="button" className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: '12px' }} onClick={() => { setSelectedFile(null); setPreviewItems([]); setColumnMappings({}); }}>
+                          Thay đổi tệp
+                        </button>
                       </div>
                     )}
                   </div>
                 </>
               ) : (
                 <div style={{ maxHeight: '60vh', overflowY: 'auto', paddingRight: '6px' }}>
-                  <div style={{ marginBottom: '16px' }}>
-                    <h4 style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '4px' }}>
-                      Cấu hình Ánh xạ Cột &amp; Bỏ qua Trang
-                    </h4>
-                    <p style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
-                      Chọn cột chứa nội dung Yêu cầu, cột ghi nhận trạng thái thầu (YES/NO) và cột ghi nhận Giải trình. Bạn cũng có thể bỏ qua các trang (sheet) không cần phân tích.
-                    </p>
-                  </div>
-
                   {previewItems.length === 0 ? (
                     <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-secondary)' }}>
-                      Không tìm thấy bảng hoặc trang nào khả dụng để ánh xạ.
+                      Không tìm thấy bảng hoặc trang nào khả dụng để cấu hình.
                     </div>
                   ) : (
-                    previewItems.map((item) => {
-                      const mapping = columnMappings[item.id];
-                      const isSkipped = mapping?.skip;
+                    <>
+                      {/* Block 1 (Trên cùng): Cấu hình ánh xạ cột dùng chung cho toàn file */}
+                      <div style={{ marginBottom: '20px', padding: '16px', borderRadius: '12px', background: 'rgba(99,102,241,0.05)', border: '1px solid rgba(99,102,241,0.15)' }}>
+                        <h4 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--color-primary)', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          📊 Cấu hình Cột Bản đồ (Áp dụng chung)
+                        </h4>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
+                          <div>
+                            <label style={{ fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '4px', display: 'block' }}>Cột Mô tả</label>
+                            <select className="form-input" style={{ fontSize: '13px', padding: '6px 10px' }} value={globalReqCol} onChange={(e) => setGlobalReqCol(parseInt(e.target.value))}>
+                              <option value={-1}>-- Không chọn --</option>
+                              {previewItems[0]?.headers.map((h, i) => <option key={i} value={i}>{h || `Cột ${i + 1}`}</option>)}
+                            </select>
+                          </div>
+                          <div>
+                            <label style={{ fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '4px', display: 'block' }}>Cột Đáp ứng</label>
+                            <select className="form-input" style={{ fontSize: '13px', padding: '6px 10px' }} value={globalStatusCol} onChange={(e) => setGlobalStatusCol(parseInt(e.target.value))}>
+                              <option value={-1}>-- Không chọn --</option>
+                              {previewItems[0]?.headers.map((h, i) => <option key={i} value={i}>{h || `Cột ${i + 1}`}</option>)}
+                            </select>
+                          </div>
+                          <div>
+                            <label style={{ fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '4px', display: 'block' }}>Cột Thông số yêu cầu</label>
+                            <select className="form-input" style={{ fontSize: '13px', padding: '6px 10px' }} value={globalRespCol} onChange={(e) => setGlobalRespCol(parseInt(e.target.value))}>
+                              <option value={-1}>-- Không chọn --</option>
+                              {previewItems[0]?.headers.map((h, i) => <option key={i} value={i}>{h || `Cột ${i + 1}`}</option>)}
+                            </select>
+                          </div>
+                        </div>
+                      </div>
 
-                      return (
-                        <div key={item.id} style={{ marginBottom: '20px', padding: '16px', borderRadius: '12px', background: isSkipped ? 'rgba(0,0,0,0.01)' : 'rgba(0,0,0,0.02)', border: '1px solid', borderColor: isSkipped ? 'rgba(0,0,0,0.05)' : 'rgba(99,102,241,0.25)', opacity: isSkipped ? 0.5 : 1, transition: 'all 0.2s ease' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                              <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                      {/* Block 2: Danh sách các khối nhỏ cho mỗi loại sản phẩm phát hiện trong file */}
+                      <div style={{ marginBottom: '12px' }}>
+                        <h4 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '4px' }}>
+                          📦 Hạng mục Sản phẩm phát hiện được
+                        </h4>
+                        <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '12px' }}>
+                          Chọn hãng và dòng sản phẩm chi tiết cho mỗi hạng mục (sheet) cần làm đáp ứng dưới đây.
+                        </p>
+                      </div>
+
+                      {previewItems.map((item) => {
+                        const mapping = columnMappings[item.id];
+                        const isSkipped = mapping?.skip;
+
+                        return (
+                          <div key={item.id} style={{ marginBottom: '12px', padding: '12px', borderRadius: '8px', background: isSkipped ? 'rgba(0,0,0,0.01)' : 'rgba(0,0,0,0.02)', border: '1px solid', borderColor: isSkipped ? 'rgba(0,0,0,0.03)' : 'rgba(0,0,0,0.08)', opacity: isSkipped ? 0.6 : 1 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: isSkipped ? '0' : '10px' }}>
+                              <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>
                                 {item.type === 'excel' ? '📊' : '📄'} {item.name}
                               </span>
+                              <button type="button" onClick={() => handleToggleSkip(item.id)} style={{ display: 'flex', alignItems: 'center', gap: '4px', background: 'none', border: 'none', cursor: 'pointer', color: isSkipped ? 'var(--color-danger)' : 'var(--color-success)', fontSize: '12px', fontWeight: 500 }}>
+                                {isSkipped ? <ToggleLeft size={18} /> : <ToggleRight size={18} />}
+                                {isSkipped ? 'Bỏ qua' : 'Phân tích'}
+                              </button>
                             </div>
-                            <button type="button" onClick={() => handleToggleSkip(item.id)} style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'none', border: 'none', cursor: 'pointer', color: isSkipped ? 'var(--color-danger)' : 'var(--color-success)', fontSize: '13px', fontWeight: 500 }}>
-                              {isSkipped ? <ToggleLeft size={20} /> : <ToggleRight size={20} />}
-                              {isSkipped ? 'Bỏ qua' : 'Phân tích'}
-                            </button>
-                          </div>
 
-                          {!isSkipped && (
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
-                              <div>
-                                <label style={{ fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '4px', display: 'block' }}>Cột Mô tả</label>
-                                <select className="form-input" style={{ fontSize: '13px', padding: '6px 10px' }} value={mapping?.req_col ?? -1} onChange={(e) => handleColumnChange(item.id, 'req_col', parseInt(e.target.value))}>
-                                  <option value={-1}>-- Không chọn --</option>
-                                  {item.headers.map((h, i) => <option key={i} value={i}>{h || `Cột ${i + 1}`}</option>)}
-                                </select>
+                            {!isSkipped && (
+                              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                                <div>
+                                  <label style={{ fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '2px', display: 'block' }}>
+                                    Hãng sản xuất <span style={{ color: 'var(--color-danger)' }}>*</span>
+                                  </label>
+                                  <select className="form-input" style={{ fontSize: '12px', padding: '4px 8px' }} value={mapping?.vendor ?? ''} onChange={(e) => handleVendorChange(item.id, e.target.value)}>
+                                    <option value="">-- Chọn hãng --</option>
+                                    {availableVendors.map((v) => <option key={v} value={v}>{v}</option>)}
+                                  </select>
+                                </div>
+                                <div>
+                                  <label style={{ fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '2px', display: 'block' }}>
+                                    Dòng sản phẩm <span style={{ color: 'var(--color-danger)' }}>*</span>
+                                  </label>
+                                  <input 
+                                    type="text" 
+                                    className="form-input" 
+                                    style={{ fontSize: '12px', padding: '4px 8px' }} 
+                                    placeholder="Ví dụ: Catalyst 9300..." 
+                                    value={mapping?.models ?? ''} 
+                                    onChange={(e) => handleModelsChange(item.id, e.target.value)}
+                                  />
+                                </div>
                               </div>
-                              <div>
-                                <label style={{ fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '4px', display: 'block' }}>Cột Đáp ứng</label>
-                                <select className="form-input" style={{ fontSize: '13px', padding: '6px 10px' }} value={mapping?.status_col ?? -1} onChange={(e) => handleColumnChange(item.id, 'status_col', parseInt(e.target.value))}>
-                                  <option value={-1}>-- Không chọn --</option>
-                                  {item.headers.map((h, i) => <option key={i} value={i}>{h || `Cột ${i + 1}`}</option>)}
-                                </select>
-                              </div>
-                              <div>
-                                <label style={{ fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '4px', display: 'block' }}>Cột Thông số yêu cầu</label>
-                                <select className="form-input" style={{ fontSize: '13px', padding: '6px 10px' }} value={mapping?.resp_col ?? -1} onChange={(e) => handleColumnChange(item.id, 'resp_col', parseInt(e.target.value))}>
-                                  <option value={-1}>-- Không chọn --</option>
-                                  {item.headers.map((h, i) => <option key={i} value={i}>{h || `Cột ${i + 1}`}</option>)}
-                                </select>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })
+                            )}
+                          </div>
+                        );
+                      })}
+                    </>
                   )}
                 </div>
               )}
@@ -1275,12 +1364,17 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
 
               <div className="modal-actions" style={{ marginTop: '20px', borderTop: '1px solid rgba(0,0,0,0.05)', paddingTop: '20px' }}>
                 <button type="button" className="btn btn-secondary" onClick={() => { setModalOpen(false); setWizardStep(1); }}>Hủy</button>
+                {wizardStep === 2 && (
+                  <button type="button" className="btn btn-secondary" onClick={() => setWizardStep(1)} style={{ marginRight: 'auto' }}>
+                    Quay lại
+                  </button>
+                )}
                 {wizardStep === 2 ? (
                   <button type="submit" className="btn btn-primary" disabled={submitting}>
                     {submitting ? 'Đang khởi tạo...' : 'Bắt đầu phân tích'}
                   </button>
                 ) : (
-                  <button type="button" className="btn btn-primary" disabled={!selectedFile || previewing || !projectName || !selectedProjectCustomerId || !targetVendor} onClick={() => { if (previewItems.length > 0) setWizardStep(2); else setSubmitError('Vui lòng chờ tệp được phân tích cấu trúc.'); }}>
+                  <button type="button" className="btn btn-primary" disabled={!selectedFile || previewing || !projectName || !selectedProjectCustomerId} onClick={() => { if (previewItems.length > 0) setWizardStep(2); else setSubmitError('Vui lòng chờ tệp được phân tích cấu trúc.'); }}>
                     Tiếp theo <ChevronRight size={16} />
                   </button>
                 )}
