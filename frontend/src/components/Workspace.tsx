@@ -13,6 +13,7 @@ interface Requirement {
   requirement_spec: string | null;
   bid_spec: string | null;
   reference_text: string | null;
+  processing_log: string | null;
   current_version: number;
   row_index: number;
   sheet_name: string | null;
@@ -279,6 +280,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
   const [showHistoryReq, setShowHistoryReq] = useState<Requirement | null>(null);
   const [historyLogs, setHistoryLogs] = useState<any[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [historyModalTab, setHistoryModalTab] = useState<'history' | 'log'>('history');
 
   // Safety confirm modal state
   const [showFinalizeModal, setShowFinalizeModal] = useState(false);
@@ -656,6 +658,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
   };
 
   const handleShowHistory = async (req: Requirement) => {
+    setHistoryModalTab('history');
     setShowHistoryReq(req);
     setLoadingHistory(true);
     setHistoryLogs([]);
@@ -1072,62 +1075,112 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
                 <p>{showHistoryReq.requirement_text}</p>
               </div>
 
-              <div className="history-timeline">
-                <div className="timeline-item current">
-                  <div className="timeline-dot" />
-                  <div className="timeline-content">
-                    <div className="timeline-version-label">
-                      Phiên bản hiện tại (V{showHistoryReq.current_version})
-                    </div>
-                    <span className={`badge ${
-                      showHistoryReq.compliance_status === 'YES' ? 'badge-success' :
-                      showHistoryReq.compliance_status === 'NO' ? 'badge-danger' :
-                      showHistoryReq.compliance_status === 'PARTIAL' ? 'badge-warning' : 'badge-neutral'
-                    }`}>
-                      {getComplianceLabel(showHistoryReq.compliance_status)}
-                    </span>
-                    <p className="response-preview">{showHistoryReq.response_text || '—'}</p>
-                  </div>
-                </div>
-
-                {loadingHistory ? (
-                  <div className="history-loading">
-                    <RefreshCw size={20} className="spin text-muted" />
-                    <span>Đang tải lịch sử phiên bản…</span>
-                  </div>
-                ) : historyLogs.length === 0 ? (
-                  <p className="no-history-text">Không có lịch sử chỉnh sửa trước đó cho yêu cầu này.</p>
-                ) : (
-                  historyLogs.map((log) => (
-                    <div key={log.id} className="timeline-item">
-                      <div className="timeline-dot" />
-                      <div className="timeline-content">
-                        <div className="timeline-version-label">
-                          Phiên bản {log.version_number}
-                        </div>
-                        <div className="timeline-meta">
-                          <span className={`badge ${
-                            log.compliance_status === 'YES' ? 'badge-success' :
-                            log.compliance_status === 'NO' ? 'badge-danger' :
-                            log.compliance_status === 'PARTIAL' ? 'badge-warning' : 'badge-neutral'
-                          }`}>
-                            {getComplianceLabel(log.compliance_status)}
-                          </span>
-                          <span className="log-user">{log.updated_by}</span>
-                          <span className="log-time">{new Date(log.updated_at).toLocaleString('vi-VN')}</span>
-                        </div>
-                        <p className="response-preview">{log.response_text}</p>
-                        <button 
-                          className="btn btn-secondary rollback-btn"
-                          onClick={() => handleRollback(showHistoryReq.id, log.version_number)}
-                        >
-                          <RefreshCw size={11} /> Khôi phục
-                        </button>
-                      </div>
-                    </div>
-                  ))
-                )}
+              {/* Tab Switcher */}
+              <div className="modal-tabs" style={{ display: 'flex', borderBottom: '1px solid var(--border-color)', marginBottom: '16px' }}>
+                <button 
+                  className={`modal-tab ${historyModalTab === 'history' ? 'active' : ''}`}
+                  onClick={() => setHistoryModalTab('history')}
+                  style={{
+                    padding: '8px 16px',
+                    background: 'none',
+                    border: 'none',
+                    borderBottom: historyModalTab === 'history' ? '2px solid var(--primary)' : '2px solid transparent',
+                    color: historyModalTab === 'history' ? 'var(--primary)' : 'var(--text-secondary)',
+                    fontWeight: historyModalTab === 'history' ? 'bold' : 'normal',
+                    cursor: 'pointer',
+                    fontSize: '13px'
+                  }}
+                >
+                  Lịch sử chỉnh sửa
+                </button>
+                <button 
+                  className={`modal-tab ${historyModalTab === 'log' ? 'active' : ''}`}
+                  onClick={() => setHistoryModalTab('log')}
+                  style={{
+                    padding: '8px 16px',
+                    background: 'none',
+                    border: 'none',
+                    borderBottom: historyModalTab === 'log' ? '2px solid var(--primary)' : '2px solid transparent',
+                    color: historyModalTab === 'log' ? 'var(--primary)' : 'var(--text-secondary)',
+                    fontWeight: historyModalTab === 'log' ? 'bold' : 'normal',
+                    cursor: 'pointer',
+                    fontSize: '13px'
+                  }}
+                >
+                  Nhật ký phân tích (AI Log)
+                </button>
               </div>
+
+              {historyModalTab === 'history' ? (
+                <div className="history-timeline">
+                  <div className="timeline-item current">
+                    <div className="timeline-dot" />
+                    <div className="timeline-content">
+                      <div className="timeline-version-label">
+                        Phiên bản hiện tại (V{showHistoryReq.current_version})
+                      </div>
+                      <span className={`badge ${
+                        showHistoryReq.compliance_status === 'YES' ? 'badge-success' :
+                        showHistoryReq.compliance_status === 'NO' ? 'badge-danger' :
+                        showHistoryReq.compliance_status === 'PARTIAL' ? 'badge-warning' : 'badge-neutral'
+                      }`}>
+                        {getComplianceLabel(showHistoryReq.compliance_status)}
+                      </span>
+                      <p className="response-preview">{showHistoryReq.response_text || '—'}</p>
+                    </div>
+                  </div>
+
+                  {loadingHistory ? (
+                    <div className="history-loading">
+                      <RefreshCw size={20} className="spin text-muted" />
+                      <span>Đang tải lịch sử phiên bản…</span>
+                    </div>
+                  ) : historyLogs.length === 0 ? (
+                    <p className="no-history-text">Không có lịch sử chỉnh sửa trước đó cho yêu cầu này.</p>
+                  ) : (
+                    historyLogs.map((log) => (
+                      <div key={log.id} className="timeline-item">
+                        <div className="timeline-dot" />
+                        <div className="timeline-content">
+                          <div className="timeline-version-label">
+                            Phiên bản {log.version_number}
+                          </div>
+                          <div className="timeline-meta">
+                            <span className={`badge ${
+                              log.compliance_status === 'YES' ? 'badge-success' :
+                              log.compliance_status === 'NO' ? 'badge-danger' :
+                              log.compliance_status === 'PARTIAL' ? 'badge-warning' : 'badge-neutral'
+                            }`}>
+                              {getComplianceLabel(log.compliance_status)}
+                            </span>
+                            <span className="log-user">{log.updated_by}</span>
+                            <span className="log-time">{new Date(log.updated_at).toLocaleString('vi-VN')}</span>
+                          </div>
+                          <p className="response-preview">{log.response_text}</p>
+                          <button 
+                            className="btn btn-secondary rollback-btn"
+                            onClick={() => handleRollback(showHistoryReq.id, log.version_number)}
+                          >
+                            <RefreshCw size={11} /> Khôi phục
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              ) : (
+                <div className="analysis-log-container" style={{ maxHeight: '350px', overflowY: 'auto', background: 'var(--neutral-bg)', border: '1px solid var(--border-color)', borderRadius: '6px', padding: '16px' }}>
+                  {showHistoryReq.processing_log ? (
+                    <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: '11px', lineHeight: '1.6', color: 'var(--text-primary)', textAlign: 'left' }}>
+                      {showHistoryReq.processing_log}
+                    </pre>
+                  ) : (
+                    <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '13px' }}>
+                      Không có nhật ký phân tích nào khả dụng cho yêu cầu này (Có thể yêu cầu thầu này được import trước khi tính năng log được bổ sung).
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>

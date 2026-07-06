@@ -51,6 +51,7 @@ class RequirementResponse(BaseModel):
     requirement_spec: Optional[str] = None
     bid_spec: Optional[str] = None
     reference_text: Optional[str] = None
+    processing_log: Optional[str] = None
     current_version: int
     row_index: int
     sheet_name: Optional[str] = None
@@ -70,6 +71,7 @@ class RequirementHistoryResponse(BaseModel):
     requirement_spec: Optional[str] = None
     bid_spec: Optional[str] = None
     reference_text: Optional[str] = None
+    processing_log: Optional[str] = None
     updated_at: datetime
     updated_by: str
 
@@ -287,6 +289,19 @@ async def create_project(
         column_mapping_dict = json_module.loads(column_mapping)
     except json_module.JSONDecodeError:
         raise HTTPException(status_code=400, detail="Invalid column_mapping JSON")
+
+    # Validate column_mapping structure
+    for key, config in column_mapping_dict.items():
+        if not isinstance(config, dict):
+            raise HTTPException(status_code=400, detail=f"Invalid mapping config for {key}")
+        if not config.get("skip", False):
+            vendor = config.get("vendor", "")
+            models = config.get("models", "")
+            if not vendor or not str(vendor).strip():
+                raise HTTPException(status_code=400, detail=f"Vendor is required for category '{key}'")
+            if not models or not str(models).strip():
+                raise HTTPException(status_code=400, detail=f"Models are required for category '{key}'")
+
 
     # 2. Khởi tạo MinIO storage client
     try:
@@ -520,6 +535,10 @@ async def chat_interaction(project_id: str, payload: ChatRequest, db: AsyncSessi
         compliance_status=req.compliance_status or "None",
         approval_status=req.approval_status,
         response_text=req.response_text or "",
+        requirement_spec=req.requirement_spec,
+        bid_spec=req.bid_spec,
+        reference_text=req.reference_text,
+        processing_log=req.processing_log,
         updated_by="User"
     )
     db.add(history)
@@ -681,6 +700,7 @@ async def rollback_requirement(requirement_id: str, payload: RollbackRequest, db
         requirement_spec=req.requirement_spec,
         bid_spec=req.bid_spec,
         reference_text=req.reference_text,
+        processing_log=req.processing_log,
         updated_by="User"
     )
     db.add(old_history)
@@ -692,6 +712,7 @@ async def rollback_requirement(requirement_id: str, payload: RollbackRequest, db
     req.requirement_spec = target_history.requirement_spec
     req.bid_spec = target_history.bid_spec
     req.reference_text = target_history.reference_text
+    req.processing_log = target_history.processing_log
     req.current_version += 1
 
     await db.commit()
@@ -725,6 +746,7 @@ async def update_requirement(
         requirement_spec=req.requirement_spec,
         bid_spec=req.bid_spec,
         reference_text=req.reference_text,
+        processing_log=req.processing_log,
         updated_by="User (Manual Edit)"
     )
     db.add(history)

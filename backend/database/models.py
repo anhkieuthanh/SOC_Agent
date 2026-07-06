@@ -32,6 +32,16 @@ class Project(Base):
     def customer_name(self) -> str:
         return self.customer.name if self.customer else ""
 
+    @customer_name.setter
+    def customer_name(self, name: str):
+        import re
+        slug = re.sub(r'[^a-zA-Z0-9_-]+', '-', name.lower()).strip('-')
+        self.customer = Customer(
+            name=name,
+            hindsight_bank_id=f"customer-{slug}" if slug else "customer-generic"
+        )
+
+
 class ProjectRequirement(Base):
     __tablename__ = "project_requirements"
     
@@ -49,6 +59,7 @@ class ProjectRequirement(Base):
     sheet_name = Column(String(100), nullable=True)
     table_index = Column(Integer, nullable=True)
     coordinate_metadata = Column(JSONB, nullable=True)
+    processing_log = Column(TEXT, nullable=True)
 
     project = relationship("Project", back_populates="requirements")
     history = relationship("RequirementHistory", back_populates="requirement", cascade="all, delete-orphan")
@@ -66,6 +77,7 @@ class RequirementHistory(Base):
     requirement_spec = Column(TEXT, nullable=True)
     bid_spec = Column(TEXT, nullable=True)
     reference_text = Column(TEXT, nullable=True)
+    processing_log = Column(TEXT, nullable=True)
     updated_at = Column(DateTime, default=datetime.utcnow)
     updated_by = Column(String(100), nullable=False) # NOT NULL
 
