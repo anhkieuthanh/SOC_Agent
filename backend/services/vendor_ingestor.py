@@ -133,7 +133,7 @@ class VendorDocumentIngestor:
         return new_doc.id
 
     def _call_llamaparse_api(self, file_data: bytes, filename: str, api_key: str) -> str:
-        """Giao tiếp với LlamaParse v2 REST API (cost_effective tier) để trích xuất văn bản."""
+        """Giao tiếp với LlamaParse v2 REST API (agentic tier) để trích xuất văn bản."""
         # Bước 1: Tải tệp lên files endpoint để lấy file_id
         upload_url = "https://api.cloud.llamaindex.ai/api/v1/beta/files"
         boundary = "----WebKitFormBoundaryLlamaParseIngest"
@@ -171,11 +171,11 @@ class VendorDocumentIngestor:
                 if not file_id:
                     raise RuntimeError("LlamaParse upload response missing file ID.")
                 
-            # Bước 2: Kích hoạt job phân tích cú pháp v2 (cost_effective tier)
+            # Bước 2: Kích hoạt job phân tích cú pháp v2 (agentic tier)
             parse_url = "https://api.cloud.llamaindex.ai/api/v2/parse"
             parse_payload = {
                 "file_id": file_id,
-                "tier": "cost_effective",
+                "tier": "agentic",
                 "version": "latest"
             }
             parse_body = json.dumps(parse_payload).encode('utf-8')
