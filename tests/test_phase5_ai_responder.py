@@ -64,8 +64,9 @@ def test_generate_compliance_response_with_citations(db_session: Session):
         ]
     }
 
-    # Vá (patch) hàm gọi Hindsight thực tế
-    with patch.object(responder, "_call_hindsight_recall", return_value=mock_recall_results):
+    # Vá (patch) hàm gọi Hindsight thực tế và chặn LLM thực tế
+    with patch.object(responder, "_call_hindsight_recall", return_value=mock_recall_results), \
+         patch.object(responder, "_call_llm_completion", return_value=None):
         responder.respond_to_requirement(str(req.id), vendor_name="Cisco")
 
     # Kiểm chứng kết quả đáp ứng thầu
@@ -209,5 +210,58 @@ def test_respond_to_requirement_query_merging(db_session: Session):
         
         # Kiểm chứng query truyền vào _call_hindsight_recall chứa cả 2 cột gộp lại
         mock_recall.assert_any_call("Thiết bị Switch Layer 3 - Hỗ trợ tối thiểu 24 cổng 10/100/1000Mbps POE+", "vendor-cisco")
+
+
+def test_respond_to_requirement_llm_refinement(db_session: Session):
+    """Test AIResponder: gọi LLM tinh chỉnh kết quả đáp ứng thầu thô và lưu thông số đáp ứng thầu"""
+    mock_hindsight = MagicMock()
+    project = Project(
+        name="Test LLM Refine Project",
+        customer_name="Customer Alpha"
+    )
+    db_session.add(project)
+    db_session.commit()
+
+    req = ProjectRequirement(
+        project_id=project.id,
+        requirement_text="Công suất tối đa",
+        requirement_spec=">12kW",
+        row_index=1
+    )
+    db_session.add(req)
+    db_session.commit()
+
+    responder = AIResponder(db=db_session, hindsight_client=mock_hindsight)
+
+    # Giả lập Hindsight trả về kết quả tài liệu hãng nói về công suất 12.4kW
+    mock_recall_results = {
+        "results": [
+            {
+                "text": "The power supply maximum capacity is 12.4kW.",
+                "document_id": "cisco_doc",
+                "metadata": {"vendor_name": "Cisco"}
+            }
+        ]
+    }
+
+    # Giả lập kết quả trả về từ cổng LLM
+    mock_llm_result = {
+        "compliance_status": "YES",
+        "refined_bid_spec": "12.4kW",
+        "response_text": "Thiết bị hỗ trợ công suất tối đa 12.4kW, đáp ứng yêu cầu >12kW."
+    }
+
+    with patch.object(responder, "_call_hindsight_recall", return_value=mock_recall_results), \
+         patch.object(responder, "_call_llm_completion", return_value=mock_llm_result) as mock_llm:
+        responder.respond_to_requirement(str(req.id), vendor_name="Cisco")
+        
+        # Đảm bảo đã gọi LLM với thông số trích xuất
+        mock_llm.assert_called_once()
+        
+    db_session.refresh(req)
+    assert req.compliance_status == "YES"
+    assert req.bid_spec == "12.4kW"
+    assert "12.4kW" in req.response_text
+
 
 

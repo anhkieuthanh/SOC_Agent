@@ -178,7 +178,7 @@ class AIResponder:
 
         ref_citation = f'Tham chiếu tài liệu "{best_ref_doc_name}" trang {best_ref_page} mục {best_ref_heading}'
 
-        bid_spec_val = "—"
+        bid_spec_val = "-"
         if matched_texts:
             first_match = matched_texts[0]
             sentences = re.split(r'(?<=[.!?])\s+', first_match)
@@ -186,13 +186,54 @@ class AIResponder:
             if len(bid_spec_val) > 200:
                 bid_spec_val = bid_spec_val[:197] + "..."
 
-        requirement.compliance_status = status
-        requirement.approval_status = "PENDING"
-        requirement.requirement_spec = requirement.requirement_text
-        requirement.bid_spec = bid_spec_val
-        requirement.reference_text = ref_citation
-        requirement.response_text = f"Dựa trên tài liệu chính thức của hãng {vendor_name}:\n" + "\n".join([f"- {txt}" for txt in matched_texts])
-        self.db.commit()
+        # LLM Refinement Flow
+        llm_success = False
+        if best_item:
+            system_prompt = (
+                "Bạn là một chuyên gia đối chiếu thông số kỹ thuật thầu. Hãy so sánh yêu cầu kỹ thuật của hồ sơ mời thầu (RFP) "
+                "với thông số kỹ thuật thực tế của thiết bị hãng được trích xuất từ tài liệu để kiểm tra tính đáp ứng.\n\n"
+                "Hãy trả về kết quả dưới dạng một đối tượng JSON duy nhất có định dạng sau:\n"
+                "{\n"
+                "  \"compliance_status\": \"YES\" | \"NO\" | \"PARTIAL\" | \"NO_DATA\",\n"
+                "  \"refined_bid_spec\": \"Thông số đáp ứng thực tế của thiết bị một cách cực kỳ ngắn gọn, ví dụ: '12.4kW' hoặc '10GbE', không dài dòng giải thích.\",\n"
+                "  \"response_text\": \"Giải trình ngắn gọn bằng tiếng Việt chứng minh sự đáp ứng.\"\n"
+                "}\n\n"
+                "Quy tắc tinh chỉnh refined_bid_spec:\n"
+                "- Trích xuất ĐÚNG và CHỈ thông số đáp ứng thực tế của thiết bị từ tài liệu hãng phù hợp với yêu cầu.\n"
+                "- Ví dụ: yêu cầu thầu là 'Công suất >12kW', thông số thiết bị từ tài liệu là '12.4kW', thì refined_bid_spec phải ghi '12.4kW' là đủ, không cần dài dòng."
+            )
+            
+            user_prompt = (
+                f"Yêu cầu thầu (Mô tả): {requirement.requirement_text}\n"
+                f"Thông số yêu cầu: {requirement.requirement_spec or 'Không có thông số cụ thể'}\n"
+                f"Thông số thiết bị hãng trích xuất từ tài liệu: {best_item.get('text', '')}"
+            )
+            
+            llm_response = self._call_llm_completion(system_prompt, user_prompt)
+            if llm_response and isinstance(llm_response, dict):
+                llm_status = llm_response.get("compliance_status", "YES")
+                if llm_status in ["YES", "NO", "PARTIAL", "NO_DATA"]:
+                    status = llm_status
+                bid_spec_val = llm_response.get("refined_bid_spec", "-")
+                llm_response_text = llm_response.get("response_text", "")
+                
+                requirement.compliance_status = status
+                requirement.approval_status = "PENDING"
+                requirement.requirement_spec = requirement.requirement_text
+                requirement.bid_spec = bid_spec_val
+                requirement.reference_text = ref_citation
+                requirement.response_text = f"Dựa trên tài liệu chính thức của hãng {vendor_name} ({ref_citation}):\n{llm_response_text}"
+                self.db.commit()
+                llm_success = True
+
+        if not llm_success:
+            requirement.compliance_status = status
+            requirement.approval_status = "PENDING"
+            requirement.requirement_spec = requirement.requirement_text
+            requirement.bid_spec = bid_spec_val
+            requirement.reference_text = ref_citation
+            requirement.response_text = f"Dựa trên tài liệu chính thức của hãng {vendor_name}:\n" + "\n".join([f"- {txt}" for txt in matched_texts])
+            self.db.commit()
 
         # 3. Tạo trích dẫn nguồn (RequirementReference) trong DB
         for doc_id in doc_ids:
@@ -250,3 +291,43 @@ class AIResponder:
             raise RuntimeError(f"Hindsight recall API failed with status {e.code}: {error_msg}") from e
         except Exception as e:
             raise RuntimeError(f"Hindsight connection error: {e}") from e
+
+    def _call_llm_completion(self, system_prompt: str, user_prompt: str) -> dict:
+        """Call the OpenAI-compatible LLM Gateway directly to get a structured JSON response."""
+        api_key = os.getenv("HINDSIGHT_API_LLM_API_KEY", "sk-llmgate-3Q8Q7LxFfB3A2UoUBhqwp57s0WcsoU39lrF46IgTvUxtCwei")
+        base_url = os.getenv("HINDSIGHT_API_LLM_BASE_URL", "https://llmgate.app/v1").rstrip('/')
+        model = os.getenv("HINDSIGHT_API_LLM_MODEL", "gpt-oss-20b")
+        
+        url = f"{base_url}/chat/completions"
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json"
+        }
+        
+        payload = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt}
+            ],
+            "temperature": 0.0,
+            "response_format": {"type": "json_object"}
+        }
+        
+        data_bytes = json.dumps(payload).encode('utf-8')
+        req = urllib.request.Request(
+            url,
+            data=data_bytes,
+            headers=headers,
+            method="POST"
+        )
+        
+        try:
+            with urllib.request.urlopen(req, timeout=30) as response:
+                res_data = json.loads(response.read().decode('utf-8'))
+                content = res_data["choices"][0]["message"]["content"]
+                return json.loads(content)
+        except Exception as e:
+            print(f"LLM Gateway call failed: {str(e)}")
+            return None
+
