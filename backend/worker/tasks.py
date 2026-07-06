@@ -217,21 +217,9 @@ def process_rfp_task(project_id: str) -> None:
         project.total_rows = len(requirements_data)
         db.commit()
 
-        # Import AI Responder
-        from backend.services.ai_responder import AIResponder
-        from backend.services.hindsight_client import HindsightClient
-        
-        hindsight = HindsightClient()
-        responder = AIResponder(db=db, hindsight_client=hindsight)
-
-        # 4. Lưu từng dòng vào CSDL kèm tọa độ và cập nhật tiến độ nguyên tử
-        is_stopped = False
+        # 4. Lưu toàn bộ các thực thể ProjectRequirement thô vào Database trước
+        created_requirements = []
         for idx, req_item in enumerate(requirements_data, start=1):
-            db.refresh(project)
-            if project.status == "STOPPED":
-                is_stopped = True
-                break
-
             requirement = ProjectRequirement(
                 project_id=project.id,
                 requirement_text=req_item["text"],
@@ -240,26 +228,79 @@ def process_rfp_task(project_id: str) -> None:
                 sheet_name=req_item["sheet_name"],
                 table_index=req_item["table_index"],
                 coordinate_metadata=req_item["coordinate_metadata"],
-                compliance_status=None,
+                compliance_status="PENDING",
                 approval_status="PENDING",
                 response_text=None
             )
             db.add(requirement)
-            db.commit()
+            created_requirements.append(requirement)
+        
+        db.commit()
 
-            # Gọi AIResponder để điền đáp án thầu nháp và citations
+        # Import AI Responder
+        from backend.services.ai_responder import AIResponder
+        from backend.services.hindsight_client import HindsightClient
+        from concurrent.futures import ThreadPoolExecutor
+        from backend.database.config import SyncSessionLocal as ThreadSessionLocal
+        
+        hindsight = HindsightClient()
+        
+        def process_single_requirement(req_id: str, req_vendor: str):
+            thread_db = ThreadSessionLocal()
             try:
-                responder.respond_to_requirement(str(requirement.id), project.target_vendor or "generic")
-            except Exception as ai_err:
-                print(f"AI response generation failed for row {idx}: {str(ai_err)}")
+                responder = AIResponder(db=thread_db, hindsight_client=hindsight)
+                responder.respond_to_requirement(req_id, req_vendor)
+            finally:
+                thread_db.close()
 
-            # Atomic Update
+        # Chia lô tối đa 10 dòng
+        chunk_size = 10
+        is_stopped = False
+        
+        for i in range(0, len(created_requirements), chunk_size):
+            db.refresh(project)
+            if project.status == "STOPPED":
+                is_stopped = True
+                break
+                
+            chunk = created_requirements[i:i + chunk_size]
+            tasks_list = []
+            
+            for req in chunk:
+                # Determine specific vendor for this requirement
+                req_vendor = project.target_vendor or "generic"
+                if project.column_mapping:
+                    mapping_key = None
+                    if req.sheet_name:
+                        mapping_key = f"sheet_{req.sheet_name}"
+                    elif req.table_index is not None:
+                        mapping_key = f"table_{req.table_index}"
+                    else:
+                        mapping_key = "virtual_default"
+                    
+                    if mapping_key and mapping_key in project.column_mapping:
+                        category_config = project.column_mapping[mapping_key]
+                        if category_config.get("vendor"):
+                            req_vendor = category_config["vendor"]
+                
+                tasks_list.append((str(req.id), req_vendor))
+                
+            # Thực thi song song lô 10 yêu cầu
+            with ThreadPoolExecutor(max_workers=chunk_size) as executor:
+                futures = [executor.submit(process_single_requirement, req_id, vendor) for req_id, vendor in tasks_list]
+                for fut in futures:
+                    try:
+                        fut.result()
+                    except Exception as thread_err:
+                        print(f"Error processing requirement thread: {str(thread_err)}")
+                        
+            # Cập nhật tiến độ dòng đã xử lý nguyên tử
             db.query(Project).filter(Project.id == project.id).update(
-                {Project.processed_rows: Project.processed_rows + 1}
+                {Project.processed_rows: Project.processed_rows + len(chunk)}
             )
             db.commit()
             db.expire(project, ['processed_rows'])
-
+            
         if not is_stopped:
             project.status = "REVIEWING"
             db.commit()
