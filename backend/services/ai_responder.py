@@ -28,6 +28,11 @@ class AIResponder:
         if not requirement:
             return
 
+        logs_list = []
+        logs_list.append("=== BẮT ĐẦU QUÁ TRÌNH PHÂN TÍCH HỒ SƠ BẰNG AI ===")
+        logs_list.append(f"Yêu cầu thầu (Mô tả): '{requirement.requirement_text}'")
+        logs_list.append(f"Thông số yêu cầu: '{requirement.requirement_spec or ''}'")
+
         # Determine specific models for this requirement
         req_models = ""
         project = requirement.project
@@ -55,13 +60,16 @@ class AIResponder:
         target_models_list = []
         if req_models:
             target_models_list = [m.strip().lower() for m in req_models.split(",") if m.strip()]
+            logs_list.append(f"Cấu hình dòng sản phẩm mục tiêu: {target_models_list}")
 
         if has_mapping and not target_models_list:
+            logs_list.append("Lỗi: Bảng/sheet có cấu hình mapping cột nhưng không chỉ định dòng sản phẩm thầu hãng.")
             requirement.compliance_status = "NO_DATA"
             requirement.requirement_spec = requirement.requirement_text
             requirement.bid_spec = "-"
             requirement.reference_text = "Không có tài liệu tham chiếu."
             requirement.response_text = "Không có thông tin dòng sản phẩm tham chiếu. Vui lòng bổ sung tài liệu."
+            requirement.processing_log = "\n".join(logs_list)
             self.db.commit()
             return
 
@@ -80,25 +88,31 @@ class AIResponder:
         if requirement.requirement_spec:
             query_text += f" - {requirement.requirement_spec}"
 
+        logs_list.append(f"Gửi truy vấn sang Hindsight: '{query_text}'")
         results = []
         for b_id in [vendor_bank, cust_bank, exp_bank]:
             try:
                 recall_data = self._call_hindsight_recall(query_text, b_id)
                 b_results = recall_data.get("results", [])
                 results.extend(b_results)
+                logs_list.append(f"  - Tìm kiếm trong bank '{b_id}': Lấy về {len(b_results)} kết quả.")
             except Exception as e:
                 # Bỏ qua nếu bank 404 (chưa tồn tại)
                 if "404" in str(e) or "not found" in str(e).lower():
+                    logs_list.append(f"  - Bank '{b_id}' chưa tồn tại (bỏ qua).")
                     continue
                 # Ghi nhận các lỗi kết nối/xác thực khác
+                logs_list.append(f"  - LỖI truy vấn bank '{b_id}': {str(e)}")
                 print(f"Recall failed for bank {b_id}: {str(e)}")
 
         if not results:
+            logs_list.append("Lỗi: Không tìm thấy bất kỳ tài liệu thô hay quan sát nào khớp từ Hindsight Recall.")
             requirement.compliance_status = "NO_DATA"
             requirement.requirement_spec = requirement.requirement_text
             requirement.bid_spec = "—"
             requirement.reference_text = "Không tìm thấy tài liệu tham chiếu."
             requirement.response_text = f"Không tìm thấy dữ liệu kỹ thuật của hãng {vendor_name} hỗ trợ yêu cầu này."
+            requirement.processing_log = "\n".join(logs_list)
             self.db.commit()
             return
 
@@ -117,6 +131,7 @@ class AIResponder:
         best_item = None
         if results:
             if target_models_list:
+                logs_list.append(f"Kiểm tra khớp dòng sản phẩm mục tiêu {target_models_list} trong {len(results)} kết quả...")
                 for item in results:
                     doc_id_val = item.get("document_id") or ""
                     text_val = item.get("text") or ""
@@ -124,18 +139,22 @@ class AIResponder:
                     text_lower = text_val.lower()
                     if any(model in doc_name_lower or model in text_lower for model in target_models_list):
                         best_item = item
+                        logs_list.append(f"  - Khớp dòng sản phẩm mục tiêu! Chọn đoạn (Doc ID: {doc_id_val}): '{text_val[:120]}...'")
                         break
                 
                 if not best_item:
+                    logs_list.append("Lỗi: Không tìm thấy kết quả nào khớp với các dòng sản phẩm mục tiêu.")
                     requirement.compliance_status = "NO_DATA"
                     requirement.requirement_spec = requirement.requirement_text
                     requirement.bid_spec = "-"
                     requirement.reference_text = "Không có tài liệu tham chiếu."
                     requirement.response_text = f"Không tìm thấy thông tin kỹ thuật tham chiếu cho dòng sản phẩm '{req_models}'. Vui lòng bổ sung tài liệu."
+                    requirement.processing_log = "\n".join(logs_list)
                     self.db.commit()
                     return
             else:
                 best_item = results[0]
+                logs_list.append(f"Không cấu hình dòng sản phẩm thầu, chọn đoạn đầu tiên (Doc ID: {best_item.get('document_id')}): '{best_item.get('text')[:120]}...'")
             
             if best_item in results and results[0] != best_item:
                 results.remove(best_item)
@@ -162,6 +181,11 @@ class AIResponder:
         else:
             status = "YES"
 
+        logs_list.append("Phân tích sơ bộ bằng từ khóa Heuristic:")
+        logs_list.append(f"  - Phát hiện phủ định: {has_negative}")
+        logs_list.append(f"  - Phát hiện một phần: {has_partial}")
+        logs_list.append(f"  - Trạng thái ban đầu: {status}")
+
         bid_spec_val = "-"
         if matched_texts:
             first_match = matched_texts[0]
@@ -173,6 +197,7 @@ class AIResponder:
         # LLM Refinement Flow
         llm_success = False
         if best_item:
+            logs_list.append("Kích hoạt luồng tinh chỉnh bằng LLM (gpt-oss-20b)...")
             # Tạo danh sách các đoạn trích dẫn để gửi cho LLM chọn lọc
             snippets_text = ""
             for idx, item in enumerate(results[:5]):
@@ -207,13 +232,20 @@ class AIResponder:
                 bid_spec_val = llm_response.get("refined_bid_spec", "-")
                 llm_response_text = llm_response.get("response_text", "")
                 
+                logs_list.append("LLM trả về kết quả JSON thành công:")
+                logs_list.append(f"  - Trạng thái đáp ứng: {status}")
+                logs_list.append(f"  - Thông số đáp ứng thực tế: {bid_spec_val}")
+                logs_list.append(f"  - Phản hồi/Giải trình: '{llm_response_text}'")
+
                 # Xác định chunk mục tiêu dựa trên phản hồi của LLM hoặc fallback
                 source_idx = llm_response.get("source_chunk_index")
                 target_chunk = None
                 if source_idx is not None and isinstance(source_idx, int) and 0 <= source_idx < len(results):
                     target_chunk = results[source_idx]
+                    logs_list.append(f"  - LLM chỉ định sử dụng đoạn trích dẫn index {source_idx}")
                 else:
                     # Fallback quét tìm chunk đầu tiên có document_id
+                    logs_list.append("  - LLM không chỉ định index hợp lệ. Quét fallback tìm đoạn có doc_id...")
                     for item in results:
                         if item.get("document_id"):
                             target_chunk = item
@@ -243,16 +275,21 @@ class AIResponder:
                     # Ưu tiên page/heading từ metadata của chunk nếu có
                     meta = target_chunk.get("metadata", {}) or {}
                     if meta.get("page") is not None:
-                        best_ref_page = meta["page"]
+                        try:
+                            best_ref_page = int(meta["page"])
+                        except (ValueError, TypeError):
+                            best_ref_page = meta["page"]
                     if meta.get("heading"):
                         best_ref_heading = meta["heading"]
 
                 # Đóng gói kết quả tham chiếu
                 if best_ref_doc_name:
                     ref_citation = f'Tham chiếu tài liệu "{best_ref_doc_name}" trang {best_ref_page} mục {best_ref_heading}'
+                    logs_list.append(f"  - Xác định tham chiếu thành công: '{ref_citation}'")
                     requirement.reference_text = ref_citation
                     requirement.response_text = f"Dựa trên tài liệu chính thức của hãng {vendor_name} ({ref_citation}):\n{llm_response_text}"
                 else:
+                    logs_list.append("  - Không xác định được tài liệu nguồn tham chiếu thô (ẩn tham chiếu)")
                     requirement.reference_text = None
                     requirement.response_text = f"Dựa trên tài liệu chính thức của hãng {vendor_name}:\n{llm_response_text}"
                 
@@ -260,10 +297,14 @@ class AIResponder:
                 requirement.approval_status = "PENDING"
                 requirement.requirement_spec = requirement.requirement_text
                 requirement.bid_spec = bid_spec_val
+                requirement.processing_log = "\n".join(logs_list)
                 self.db.commit()
                 llm_success = True
+            else:
+                logs_list.append("Lỗi: Cuộc gọi cổng LLM không phản hồi hoặc trả về định dạng sai.")
 
         if not llm_success:
+            logs_list.append("Thực thi luồng Fallback bằng Heuristic (Regex)...")
             # Fallback khi LLM lỗi
             best_ref_doc_name = None
             best_ref_page = 1
@@ -291,15 +332,20 @@ class AIResponder:
                 
                 meta = target_chunk.get("metadata", {}) or {}
                 if meta.get("page") is not None:
-                    best_ref_page = meta["page"]
+                    try:
+                        best_ref_page = int(meta["page"])
+                    except (ValueError, TypeError):
+                        best_ref_page = meta["page"]
                 if meta.get("heading"):
                     best_ref_heading = meta["heading"]
 
             if best_ref_doc_name:
                 ref_citation = f'Tham chiếu tài liệu "{best_ref_doc_name}" trang {best_ref_page} mục {best_ref_heading}'
+                logs_list.append(f"  - Xác định tham chiếu Fallback thành công: '{ref_citation}'")
                 requirement.reference_text = ref_citation
                 requirement.response_text = f"Dựa trên tài liệu chính thức của hãng {vendor_name} ({ref_citation}):\n" + "\n".join([f"- {txt}" for txt in matched_texts])
             else:
+                logs_list.append("  - Không xác định được tài liệu nguồn tham chiếu Fallback")
                 requirement.reference_text = None
                 requirement.response_text = f"Dựa trên tài liệu chính thức của hãng {vendor_name}:\n" + "\n".join([f"- {txt}" for txt in matched_texts])
                 
@@ -307,6 +353,7 @@ class AIResponder:
             requirement.approval_status = "PENDING"
             requirement.requirement_spec = requirement.requirement_text
             requirement.bid_spec = bid_spec_val
+            requirement.processing_log = "\n".join(logs_list)
             self.db.commit()
 
         # 3. Tạo trích dẫn nguồn (RequirementReference) trong DB

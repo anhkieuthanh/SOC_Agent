@@ -78,7 +78,7 @@ class HindsightClient:
                 "metadata": {
                     "vendor_name": vendor_name,
                     "source": "vendor_document",
-                    "page": page_num,
+                    "page": str(page_num),
                     "heading": active_heading
                 }
             })
