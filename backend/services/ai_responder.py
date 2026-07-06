@@ -28,6 +28,43 @@ class AIResponder:
         if not requirement:
             return
 
+        # Determine specific models for this requirement
+        req_models = ""
+        project = requirement.project
+        has_mapping = False
+        if project:
+            if project.column_mapping:
+                has_mapping = True
+                mapping_key = None
+                if requirement.sheet_name:
+                    mapping_key = f"sheet_{requirement.sheet_name}"
+                elif requirement.table_index is not None:
+                    mapping_key = f"table_{requirement.table_index}"
+                else:
+                    mapping_key = "virtual_default"
+                
+                if mapping_key and mapping_key in project.column_mapping:
+                    category_config = project.column_mapping[mapping_key]
+                    if category_config.get("models"):
+                        req_models = category_config["models"]
+            
+            if not has_mapping and project.target_models:
+                req_models = project.target_models
+
+        # Enforce target models requirement for wizard projects (or legacy projects with target_models configured)
+        target_models_list = []
+        if req_models:
+            target_models_list = [m.strip().lower() for m in req_models.split(",") if m.strip()]
+
+        if has_mapping and not target_models_list:
+            requirement.compliance_status = "NO_DATA"
+            requirement.requirement_spec = requirement.requirement_text
+            requirement.bid_spec = "-"
+            requirement.reference_text = "Không có tài liệu tham chiếu."
+            requirement.response_text = "Không có thông tin dòng sản phẩm tham chiếu. Vui lòng bổ sung tài liệu."
+            self.db.commit()
+            return
+
         # 1. Gọi Hindsight Recall để lấy ngữ cảnh tri thức từ 3 nguồn
         vendor_bank = get_bank_id_for_vendor(vendor_name)
         
@@ -72,10 +109,6 @@ class AIResponder:
         best_ref_page = 1
         best_ref_heading = "Tổng quan"
         
-        target_models_list = []
-        if requirement.project and requirement.project.target_models:
-            target_models_list = [m.strip().lower() for m in requirement.project.target_models.split(",") if m.strip()]
-
         best_item = None
         if results:
             if target_models_list:
@@ -87,7 +120,16 @@ class AIResponder:
                     if any(model in doc_name_lower or model in text_lower for model in target_models_list):
                         best_item = item
                         break
-            if not best_item:
+                
+                if not best_item:
+                    requirement.compliance_status = "NO_DATA"
+                    requirement.requirement_spec = requirement.requirement_text
+                    requirement.bid_spec = "-"
+                    requirement.reference_text = "Không có tài liệu tham chiếu."
+                    requirement.response_text = f"Không tìm thấy thông tin kỹ thuật tham chiếu cho dòng sản phẩm '{req_models}'. Vui lòng bổ sung tài liệu."
+                    self.db.commit()
+                    return
+            else:
                 best_item = results[0]
             
             if best_item in results and results[0] != best_item:

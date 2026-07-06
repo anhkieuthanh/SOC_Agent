@@ -77,3 +77,97 @@ def test_generate_compliance_response_with_citations(db_session: Session):
     refs = db_session.query(RequirementReference).filter(RequirementReference.requirement_id == req.id).all()
     assert len(refs) == 1
     assert refs[0].vendor_document_id == vendor_doc.id
+
+
+def test_respond_to_requirement_missing_category_models(db_session: Session):
+    """Test AIResponder: khi hạng mục không cấu hình model, trả về ngay lập tức trạng thái NO_DATA"""
+    mock_hindsight = MagicMock()
+    project = Project(
+        name="Test Project",
+        customer_name="Customer Alpha",
+        target_vendor="Cisco",
+        column_mapping={
+            "sheet_Sheet1": {
+                "req_col": 0,
+                "status_col": 1,
+                "resp_col": 2,
+                "skip": False,
+                "vendor": "Cisco",
+                "models": ""  # EMPTY models!
+            }
+        }
+    )
+    db_session.add(project)
+    db_session.commit()
+
+    req = ProjectRequirement(
+        project_id=project.id,
+        requirement_text="Yêu cầu thiết bị hỗ trợ PoE+",
+        sheet_name="Sheet1",
+        row_index=1
+    )
+    db_session.add(req)
+    db_session.commit()
+
+    responder = AIResponder(db=db_session, hindsight_client=mock_hindsight)
+    responder.respond_to_requirement(str(req.id), vendor_name="Cisco")
+
+    db_session.refresh(req)
+    assert req.compliance_status == "NO_DATA"
+    assert "Không có thông tin dòng sản phẩm tham chiếu" in req.response_text
+    assert req.bid_spec == "-"
+    assert req.reference_text == "Không có tài liệu tham chiếu."
+
+
+def test_respond_to_requirement_no_hindsight_match_for_models(db_session: Session):
+    """Test AIResponder: khi không tìm thấy tài liệu nào từ Hindsight khớp với model đã chọn"""
+    mock_hindsight = MagicMock()
+    project = Project(
+        name="Test Project",
+        customer_name="Customer Alpha",
+        target_vendor="Cisco",
+        column_mapping={
+            "sheet_Sheet1": {
+                "req_col": 0,
+                "status_col": 1,
+                "resp_col": 2,
+                "skip": False,
+                "vendor": "Cisco",
+                "models": "Catalyst 9300"
+            }
+        }
+    )
+    db_session.add(project)
+    db_session.commit()
+
+    req = ProjectRequirement(
+        project_id=project.id,
+        requirement_text="Yêu cầu thiết bị hỗ trợ PoE+",
+        sheet_name="Sheet1",
+        row_index=1
+    )
+    db_session.add(req)
+    db_session.commit()
+
+    responder = AIResponder(db=db_session, hindsight_client=mock_hindsight)
+
+    # Giả lập Hindsight trả về kết quả cho Cisco, nhưng không cái nào khớp với Catalyst 9300
+    mock_recall_results = {
+        "results": [
+            {
+                "text": "ISR 4331 router has 3 GE ports.",
+                "document_id": "cisco_isr4331_spec",
+                "metadata": {"vendor_name": "Cisco"}
+            }
+        ]
+    }
+
+    with patch.object(responder, "_call_hindsight_recall", return_value=mock_recall_results):
+        responder.respond_to_requirement(str(req.id), vendor_name="Cisco")
+
+    db_session.refresh(req)
+    assert req.compliance_status == "NO_DATA"
+    assert "Không tìm thấy thông tin kỹ thuật tham chiếu cho dòng sản phẩm 'Catalyst 9300'" in req.response_text
+    assert req.bid_spec == "-"
+    assert req.reference_text == "Không có tài liệu tham chiếu."
+
