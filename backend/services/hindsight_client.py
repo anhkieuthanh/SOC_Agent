@@ -110,7 +110,7 @@ class HindsightClient:
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json"
         }
-        data_bytes = json.dumps(config_payload).encode('utf-8')
+        data_bytes = json.dumps({"updates": config_payload}).encode('utf-8')
         req = urllib.request.Request(
             url,
             data=data_bytes,
