@@ -683,59 +683,7 @@ async def finalize_project(project_id: str, db: AsyncSession = Depends(get_db)):
         "zip_file_minio_path": project.zip_file_minio_path
     }
 
-class RollbackRequest(BaseModel):
-    version_number: int
 
-@router.post("/api/requirements/{requirement_id}/rollback", response_model=RequirementResponse)
-async def rollback_requirement(requirement_id: str, payload: RollbackRequest, db: AsyncSession = Depends(get_db)):
-    """Khôi phục phiên bản yêu cầu thầu theo quy tắc tuyến tính."""
-    try:
-        req_uuid = uuid.UUID(requirement_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid requirement UUID format")
-
-    result = await db.execute(select(ProjectRequirement).filter(ProjectRequirement.id == req_uuid))
-    req = result.scalars().first()
-    if not req:
-        raise HTTPException(status_code=404, detail="Requirement not found")
-
-    # Lấy lịch sử bản ghi tương ứng với version_number yêu cầu
-    history_result = await db.execute(
-        select(RequirementHistory)
-        .filter(RequirementHistory.requirement_id == req_uuid, RequirementHistory.version_number == payload.version_number)
-    )
-    target_history = history_result.scalars().first()
-    if not target_history:
-        raise HTTPException(status_code=404, detail=f"History version {payload.version_number} not found for this requirement")
-
-    # 1. Lưu bản ghi hiện tại vào lịch sử (tạo version_number cũ)
-    old_history = RequirementHistory(
-        requirement_id=req.id,
-        version_number=req.current_version,
-        compliance_status=req.compliance_status or "None",
-        approval_status=req.approval_status,
-        response_text=req.response_text or "",
-        requirement_spec=req.requirement_spec,
-        bid_spec=req.bid_spec,
-        reference_text=req.reference_text,
-        processing_log=req.processing_log,
-        updated_by="User"
-    )
-    db.add(old_history)
-
-    # 2. Revert bản chính và tăng phiên bản tuyến tính
-    req.compliance_status = target_history.compliance_status
-    req.approval_status = target_history.approval_status
-    req.response_text = target_history.response_text
-    req.requirement_spec = target_history.requirement_spec
-    req.bid_spec = target_history.bid_spec
-    req.reference_text = target_history.reference_text
-    req.processing_log = target_history.processing_log
-    req.current_version += 1
-
-    await db.commit()
-    await db.refresh(req)
-    return req
 
 @router.patch("/api/requirements/{requirement_id}", response_model=RequirementResponse)
 async def update_requirement(
@@ -867,20 +815,7 @@ async def contribute_knowledge(
     return {"success": True, "message": f"Đã đóng góp tri thức thành công vào bank '{bank_id}'."}
 
 
-@router.get("/api/requirements/{requirement_id}/history", response_model=List[RequirementHistoryResponse])
-async def get_requirement_history(requirement_id: str, db: AsyncSession = Depends(get_db)):
-    """Lấy danh sách lịch sử thay đổi của một yêu cầu thầu."""
-    try:
-        req_uuid = uuid.UUID(requirement_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid requirement UUID format")
 
-    result = await db.execute(
-        select(RequirementHistory)
-        .filter(RequirementHistory.requirement_id == req_uuid)
-        .order_by(RequirementHistory.version_number.desc())
-    )
-    return result.scalars().all()
 
 
 class ProjectRenameRequest(BaseModel):

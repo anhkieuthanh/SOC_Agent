@@ -68,69 +68,7 @@ def test_log_audit_event_sync(sync_db_session: Session):
     assert log.message == "Test message sync"
     assert log.details == {"key": "val_sync"}
 
-@pytest.mark.asyncio
-async def test_linear_rollback_endpoint(async_db_session: AsyncSession):
-    """Kiểm tra khôi phục phiên bản đáp án tuyến tính qua API"""
-    import uuid
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-    from backend.database.config import get_db
-    from backend.database.models import Project, ProjectRequirement, RequirementHistory
 
-    project = Project(name="Project Rollback", customer_name="Customer Rollback")
-    async_db_session.add(project)
-    await async_db_session.commit()
-
-    req_id = uuid.uuid4()
-    req = ProjectRequirement(
-        id=req_id,
-        project_id=project.id,
-        requirement_text="Yêu cầu cần khôi phục",
-        compliance_status="PENDING_REVIEW",
-        response_text="Nội dung hiện tại bản 2",
-        current_version=2,
-        row_index=1
-    )
-    async_db_session.add(req)
-
-    # Tạo lịch sử phiên bản 1
-    history_v1 = RequirementHistory(
-        requirement_id=req_id,
-        version_number=1,
-        compliance_status="YES",
-        response_text="Nội dung tốt bản 1",
-        updated_by="System"
-    )
-    async_db_session.add(history_v1)
-    await async_db_session.commit()
-
-    from backend.api.projects import router
-    app = FastAPI()
-    app.include_router(router)
-
-    async def override_get_db():
-        yield async_db_session
-    app.dependency_overrides[get_db] = override_get_db
-
-    client = TestClient(app)
-    response = client.post(f"/api/requirements/{str(req_id)}/rollback", json={"version_number": 1})
-    assert response.status_code == 200
-
-    # Refresh kiểm chứng bản ghi chính đã lên version 3 (tuyến tính)
-    await async_db_session.refresh(req)
-    assert req.current_version == 3
-    assert req.compliance_status == "YES"
-    assert req.response_text == "Nội dung tốt bản 1"
-
-    # Kiểm chứng lịch sử đã ghi nhận bản cũ (phiên bản 2)
-    result = await async_db_session.execute(
-        select(RequirementHistory)
-        .filter(RequirementHistory.requirement_id == req_id)
-        .order_by(RequirementHistory.version_number.desc())
-    )
-    histories = result.scalars().all()
-    assert len(histories) == 2
-    assert any(h.version_number == 2 for h in histories)
 
 @pytest.mark.asyncio
 @patch("backend.api.vendors.MinIOStorage")
@@ -296,72 +234,7 @@ async def test_reconciliation_self_healing(
         # Kiểm chứng đã cập nhật hindsight_doc_id mới vào database
         assert doc.hindsight_doc_id == "new_hs_id"
 
-@pytest.mark.asyncio
-async def test_get_requirement_history(async_db_session: AsyncSession):
-    """Kiểm tra API lấy danh sách lịch sử phiên bản của một yêu cầu thầu"""
-    import uuid
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-    from backend.database.config import get_db
-    from backend.database.models import Project, ProjectRequirement, RequirementHistory
 
-    project = Project(name="Project History Test", customer_name="Customer History Test")
-    async_db_session.add(project)
-    await async_db_session.commit()
-
-    req_id = uuid.uuid4()
-    req = ProjectRequirement(
-        id=req_id,
-        project_id=project.id,
-        requirement_text="Yêu cầu cần kiểm tra lịch sử",
-        compliance_status="APPROVED",
-        response_text="Phản hồi hiện tại",
-        current_version=3,
-        row_index=1
-    )
-    async_db_session.add(req)
-
-    # Thêm lịch sử bản 1
-    history_v1 = RequirementHistory(
-        requirement_id=req_id,
-        version_number=1,
-        compliance_status="YES",
-        response_text="Phản hồi tốt bản 1",
-        updated_by="Engineer A"
-    )
-    # Thêm lịch sử bản 2
-    history_v2 = RequirementHistory(
-        requirement_id=req_id,
-        version_number=2,
-        compliance_status="NO",
-        response_text="Phản hồi tệ bản 2",
-        updated_by="Engineer B"
-    )
-    async_db_session.add_all([history_v1, history_v2])
-    await async_db_session.commit()
-
-    from backend.api.projects import router
-    app = FastAPI()
-    app.include_router(router)
-
-    async def override_get_db():
-        yield async_db_session
-    app.dependency_overrides[get_db] = override_get_db
-
-    client = TestClient(app)
-    response = client.get(f"/api/requirements/{str(req_id)}/history")
-    assert response.status_code == 200
-    history_list = response.json()
-    
-    assert len(history_list) == 2
-    # Phải sắp xếp giảm dần theo version_number (v2 trước, v1 sau)
-    assert history_list[0]["version_number"] == 2
-    assert history_list[0]["compliance_status"] == "NO"
-    assert history_list[0]["updated_by"] == "Engineer B"
-    
-    assert history_list[1]["version_number"] == 1
-    assert history_list[1]["compliance_status"] == "YES"
-    assert history_list[1]["updated_by"] == "Engineer A"
 
 
 @pytest.mark.asyncio

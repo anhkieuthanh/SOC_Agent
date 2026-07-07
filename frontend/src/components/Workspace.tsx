@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ArrowLeft, Check, X, Download, AlertCircle, RefreshCw, FileText, FileCheck2, Search, History, Upload, Edit3, Square, MessageSquare } from 'lucide-react';
+import { ArrowLeft, Check, X, Download, AlertCircle, RefreshCw, FileText, FileCheck2, Search, Upload, Edit3, Square, MessageSquare } from 'lucide-react';
 import './Workspace.css';
 
 interface Requirement {
@@ -54,7 +54,6 @@ interface RequirementRowProps {
   onReject: (id: string) => void;
   selectedIds: Set<string>;
   onToggleSelect: (id: string) => void;
-  onShowHistory: (req: Requirement) => void;
   editingRequirementId: string | null;
   onDoubleClickRow: (req: Requirement) => void;
   onSaveEdit: (id: string, compliance: string, bidSpec: string, referenceText: string) => void;
@@ -77,7 +76,6 @@ const RequirementRow = ({
   onReject,
   selectedIds,
   onToggleSelect,
-  onShowHistory,
   editingRequirementId,
   onDoubleClickRow,
   onSaveEdit,
@@ -239,13 +237,6 @@ const RequirementRow = ({
               >
                 <MessageSquare size={14} />
               </button>
-              <button 
-                className="action-btn history" 
-                onClick={() => onShowHistory(req)}
-                title="Lịch sử phiên bản"
-              >
-                <History size={14} />
-              </button>
             </>
           )}
         </div>
@@ -259,26 +250,27 @@ const GlossaryRow = ({ term, onSave, onApprove }: { term: any; onSave: (vi: stri
   const [editing, setEditing] = useState(false);
 
   return (
-    <tr style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)', fontSize: '14px' }}>
-      <td style={{ padding: '12px 8px', fontWeight: 'bold', color: term.is_approved ? 'var(--text-primary)' : '#ffad33' }}>
+    <tr className="glossary-row" style={{ borderBottom: '1px solid var(--border-color)', transition: 'background-color 0.2s ease' }}>
+      <td style={{ padding: '16px 12px', fontWeight: 600, color: term.is_approved ? 'var(--text-primary)' : 'var(--color-warning)' }}>
         {term.vietnamese_term}
       </td>
-      <td style={{ padding: '12px 8px' }}>
+      <td style={{ padding: '16px 12px' }}>
         {editing ? (
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <input
               type="text"
               value={val}
               onChange={(e) => setVal(e.target.value)}
-              className="mock-input"
-              style={{ background: '#2b2b36', border: '1px solid #444', color: '#fff', padding: '4px 8px', borderRadius: '4px', fontSize: '13px', width: '250px' }}
+              className="search-input"
+              style={{ padding: '6px 12px', fontSize: '13px', width: '280px', borderRadius: '6px' }}
             />
             <button
               onClick={() => {
                 onSave(term.vietnamese_term, val);
                 setEditing(false);
               }}
-              style={{ background: 'var(--primary)', color: '#fff', border: 'none', padding: '4px 8px', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+              className="btn btn-primary"
+              style={{ padding: '6px 12px', fontSize: '12px', height: 'auto', minWidth: 'auto', minHeight: 'auto' }}
             >
               Lưu
             </button>
@@ -287,35 +279,48 @@ const GlossaryRow = ({ term, onSave, onApprove }: { term: any; onSave: (vi: stri
                 setVal(term.english_translation);
                 setEditing(false);
               }}
-              style={{ background: '#444', color: '#fff', border: 'none', padding: '4px 8px', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+              className="btn btn-secondary"
+              style={{ padding: '6px 12px', fontSize: '12px', height: 'auto', minWidth: 'auto', minHeight: 'auto' }}
             >
               Hủy
             </button>
           </div>
         ) : (
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>{val}</span>
+            <span style={{ color: 'var(--text-primary)' }}>{val}</span>
             <button
               onClick={() => setEditing(true)}
-              style={{ background: 'none', border: 'none', color: 'var(--primary)', cursor: 'pointer', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '2px' }}
+              className="action-btn edit"
+              title="Chỉnh sửa dịch thuật"
+              style={{ color: 'var(--primary)', background: 'none', border: 'none', cursor: 'pointer', padding: '4px', display: 'inline-flex', alignItems: 'center' }}
             >
-              <Edit3 size={12} /> Sửa
+              <Edit3 size={14} />
             </button>
           </div>
         )}
       </td>
-      <td style={{ padding: '12px 8px' }}>
-        {term.is_approved ? (
-          <span style={{ background: '#14532d', color: '#22c55e', padding: '2px 8px', borderRadius: '12px', fontSize: '12px' }}>Đã duyệt toàn cục</span>
-        ) : (
-          <span style={{ background: '#4d3300', color: '#ffad33', padding: '2px 8px', borderRadius: '12px', fontSize: '12px' }}>Chờ duyệt dự án</span>
-        )}
+      <td style={{ padding: '16px 12px' }}>
+        <span className={`badge ${term.is_approved ? 'badge-success' : 'badge-warning'}`}>
+          {term.is_approved ? 'Đã duyệt toàn cục' : 'Chờ duyệt dự án'}
+        </span>
       </td>
-      <td style={{ padding: '12px 8px', textAlign: 'right' }}>
+      <td style={{ padding: '16px 12px', textAlign: 'right' }}>
         {!term.is_approved && (
           <button
             onClick={() => onApprove(term.id)}
-            style={{ background: '#22c55e', color: '#fff', border: 'none', padding: '4px 10px', borderRadius: '4px', cursor: 'pointer', fontSize: '12px', fontWeight: 'bold' }}
+            className="btn btn-primary"
+            style={{ 
+              background: 'var(--color-success)', 
+              borderColor: 'var(--color-success)', 
+              color: '#fff', 
+              padding: '6px 12px', 
+              fontSize: '12px', 
+              fontWeight: 'bold', 
+              height: 'auto', 
+              minWidth: 'auto',
+              minHeight: 'auto',
+              borderRadius: '6px'
+            }}
           >
             Duyệt toàn cục
           </button>
@@ -346,12 +351,6 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
 
   // Bulk actions states
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-
-  // History modal states
-  const [showHistoryReq, setShowHistoryReq] = useState<Requirement | null>(null);
-  const [historyLogs, setHistoryLogs] = useState<any[]>([]);
-  const [loadingHistory, setLoadingHistory] = useState(false);
-  const [historyModalTab, setHistoryModalTab] = useState<'history' | 'log'>('history');
 
   // Safety confirm modal state
   const [showFinalizeModal, setShowFinalizeModal] = useState(false);
@@ -814,41 +813,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
     }
   };
 
-  const handleShowHistory = async (req: Requirement) => {
-    setHistoryModalTab('history');
-    setShowHistoryReq(req);
-    setLoadingHistory(true);
-    setHistoryLogs([]);
-    try {
-      const response = await fetch(`http://localhost:8000/api/requirements/${req.id}/history`);
-      if (response.ok) {
-        const data = await response.json();
-        setHistoryLogs(data);
-      } else {
-        console.error('Failed to fetch history');
-      }
-    } catch (err) {
-      console.error('Error fetching history:', err);
-    } finally {
-      setLoadingHistory(false);
-    }
-  };
 
-  const handleRollback = async (reqId: string, version: number) => {
-    try {
-      const response = await fetch(`http://localhost:8000/api/requirements/${reqId}/rollback`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ version_number: version })
-      });
-      if (!response.ok) throw new Error('Khôi phục thất bại.');
-      const updatedReq = await response.json();
-      setRequirements((prev) => prev.map((r) => r.id === reqId ? updatedReq : r));
-      setShowHistoryReq(null);
-    } catch (err: any) {
-      alert(err.message || 'Lỗi khi khôi phục');
-    }
-  };
 
   const handleApprove = async (reqId: string) => {
     try {
@@ -1159,7 +1124,6 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
                       onReject={handleReject}
                       selectedIds={selectedIds}
                       onToggleSelect={handleToggleSelect}
-                      onShowHistory={handleShowHistory}
                       editingRequirementId={editingRequirementId}
                       onDoubleClickRow={handleDoubleClickRow}
                       onSaveEdit={handleSaveEdit}
@@ -1381,136 +1345,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
         </div>
       )}
 
-      {/* Version History Modal */}
-      {showHistoryReq && (
-        <div className="modal-backdrop">
-          <div className="modal-container history-modal glass-card">
-            <div className="modal-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <History size={18} style={{ color: 'var(--primary)' }} />
-                <h3>Lịch Sử Phiên Bản: Dòng {showHistoryReq.row_index}</h3>
-              </div>
-              <button className="close-btn" onClick={() => setShowHistoryReq(null)}>
-                <X size={18} />
-              </button>
-            </div>
-            
-            <div className="modal-body">
-              <div className="requirement-context">
-                <strong>Yêu cầu thầu</strong>
-                <p>{showHistoryReq.requirement_text}</p>
-              </div>
 
-              {/* Tab Switcher */}
-              <div className="modal-tabs" style={{ display: 'flex', borderBottom: '1px solid var(--border-color)', marginBottom: '16px' }}>
-                <button 
-                  className={`modal-tab ${historyModalTab === 'history' ? 'active' : ''}`}
-                  onClick={() => setHistoryModalTab('history')}
-                  style={{
-                    padding: '8px 16px',
-                    background: 'none',
-                    border: 'none',
-                    borderBottom: historyModalTab === 'history' ? '2px solid var(--primary)' : '2px solid transparent',
-                    color: historyModalTab === 'history' ? 'var(--primary)' : 'var(--text-secondary)',
-                    fontWeight: historyModalTab === 'history' ? 'bold' : 'normal',
-                    cursor: 'pointer',
-                    fontSize: '13px'
-                  }}
-                >
-                  Lịch sử chỉnh sửa
-                </button>
-                <button 
-                  className={`modal-tab ${historyModalTab === 'log' ? 'active' : ''}`}
-                  onClick={() => setHistoryModalTab('log')}
-                  style={{
-                    padding: '8px 16px',
-                    background: 'none',
-                    border: 'none',
-                    borderBottom: historyModalTab === 'log' ? '2px solid var(--primary)' : '2px solid transparent',
-                    color: historyModalTab === 'log' ? 'var(--primary)' : 'var(--text-secondary)',
-                    fontWeight: historyModalTab === 'log' ? 'bold' : 'normal',
-                    cursor: 'pointer',
-                    fontSize: '13px'
-                  }}
-                >
-                  Nhật ký phân tích (AI Log)
-                </button>
-              </div>
-
-              {historyModalTab === 'history' ? (
-                <div className="history-timeline">
-                  <div className="timeline-item current">
-                    <div className="timeline-dot" />
-                    <div className="timeline-content">
-                      <div className="timeline-version-label">
-                        Phiên bản hiện tại (V{showHistoryReq.current_version})
-                      </div>
-                      <span className={`badge ${
-                        showHistoryReq.compliance_status === 'YES' ? 'badge-success' :
-                        showHistoryReq.compliance_status === 'NO' ? 'badge-danger' :
-                        showHistoryReq.compliance_status === 'PARTIAL' ? 'badge-warning' : 'badge-neutral'
-                      }`}>
-                        {getComplianceLabel(showHistoryReq.compliance_status)}
-                      </span>
-                      <p className="response-preview">{showHistoryReq.response_text || '—'}</p>
-                    </div>
-                  </div>
-
-                  {loadingHistory ? (
-                    <div className="history-loading">
-                      <RefreshCw size={20} className="spin text-muted" />
-                      <span>Đang tải lịch sử phiên bản…</span>
-                    </div>
-                  ) : historyLogs.length === 0 ? (
-                    <p className="no-history-text">Không có lịch sử chỉnh sửa trước đó cho yêu cầu này.</p>
-                  ) : (
-                    historyLogs.map((log) => (
-                      <div key={log.id} className="timeline-item">
-                        <div className="timeline-dot" />
-                        <div className="timeline-content">
-                          <div className="timeline-version-label">
-                            Phiên bản {log.version_number}
-                          </div>
-                          <div className="timeline-meta">
-                            <span className={`badge ${
-                              log.compliance_status === 'YES' ? 'badge-success' :
-                              log.compliance_status === 'NO' ? 'badge-danger' :
-                              log.compliance_status === 'PARTIAL' ? 'badge-warning' : 'badge-neutral'
-                            }`}>
-                              {getComplianceLabel(log.compliance_status)}
-                            </span>
-                            <span className="log-user">{log.updated_by}</span>
-                            <span className="log-time">{new Date(log.updated_at).toLocaleString('vi-VN')}</span>
-                          </div>
-                          <p className="response-preview">{log.response_text}</p>
-                          <button 
-                            className="btn btn-secondary rollback-btn"
-                            onClick={() => handleRollback(showHistoryReq.id, log.version_number)}
-                          >
-                            <RefreshCw size={11} /> Khôi phục
-                          </button>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              ) : (
-                <div className="analysis-log-container" style={{ maxHeight: '350px', overflowY: 'auto', background: 'var(--neutral-bg)', border: '1px solid var(--border-color)', borderRadius: '6px', padding: '16px' }}>
-                  {showHistoryReq.processing_log ? (
-                    <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: '11px', lineHeight: '1.6', color: 'var(--text-primary)', textAlign: 'left' }}>
-                      {showHistoryReq.processing_log}
-                    </pre>
-                  ) : (
-                    <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '13px' }}>
-                      Không có nhật ký phân tích nào khả dụng cho yêu cầu này (Có thể yêu cầu thầu này được import trước khi tính năng log được bổ sung).
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Safety Finalize Modal */}
       {showFinalizeModal && (
