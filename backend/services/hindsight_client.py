@@ -20,7 +20,7 @@ class HindsightClient:
         self.api_key = api_key or os.getenv("HINDSIGHT_API_KEY", "your_internal_api_key_xyz")
 
     def create_bank(self, bank_id: str) -> dict:
-        """Tạo một memory bank mới trong Hindsight."""
+        """Tạo một memory bank mới trong Hindsight và áp cấu hình tối ưu."""
         url = f"{self.base_url}/v1/default/banks/{bank_id}"
         headers = {
             "Authorization": f"Bearer {self.api_key}",
@@ -37,12 +37,91 @@ class HindsightClient:
         )
         try:
             with urllib.request.urlopen(req) as response:
-                return json.loads(response.read().decode('utf-8'))
+                res_data = json.loads(response.read().decode('utf-8'))
         except HTTPError as e:
             error_msg = e.read().decode('utf-8')
-            raise RuntimeError(f"Hindsight create bank failed with status {e.code}: {error_msg}") from e
+            # Nếu bank đã tồn tại, ta vẫn tiếp tục cấu hình mẫu
+            if e.code not in (400, 409):
+                raise RuntimeError(f"Hindsight create bank failed with status {e.code}: {error_msg}") from e
+            res_data = {"message": "Bank already exists or provisioned"}
         except Exception as e:
             raise RuntimeError(f"Hindsight connection failed during bank creation: {e}") from e
+
+        # Áp cấu hình tối ưu phù hợp với bài toán thầu
+        self.configure_bank_template(bank_id)
+        return res_data
+
+    def configure_bank_template(self, bank_id: str) -> None:
+        """Áp dụng cấu hình Hindsight tối ưu hóa cho bài toán làm đáp ứng thầu."""
+        config_payload = {
+            "retain_extraction_mode": "concise",
+            "retain_chunk_size": 3000,
+            "enable_observations": True,
+            "disposition_skepticism": 5,
+            "disposition_literalism": 5,
+            "disposition_empathy": 1
+        }
+
+        if bank_id.startswith("vendor-"):
+            config_payload.update({
+                "reflect_mission": (
+                    "You are a precise technical data lookup assistant. You only answer using verified, "
+                    "literal facts about the product specifications, models, and capacity values. Avoid making logical leaps "
+                    "or assuming a feature exists if not explicitly documented."
+                ),
+                "retain_mission": (
+                    "Always extract precise technical specifications, model numbers, standards compliance (such as IEEE, ISO, IP rating), "
+                    "dimensions, capacities, ports, protocols, and performance metrics. Ignore marketing claims, promotional text, "
+                    "company history, and sales contacts."
+                ),
+                "observations_mission": (
+                    "Consolidate and synthesize duplicate specifications of the same model into single clean technical facts. "
+                    "Always preserve specific hardware capacities, software protocols, and environmental parameters."
+                )
+            })
+        elif bank_id.startswith("customer-"):
+            config_payload.update({
+                "reflect_mission": (
+                    "You are a bidding history lookup assistant. You locate past requirements and responses that match technical queries literally."
+                ),
+                "retain_mission": (
+                    "Always extract previous bidding requirements, technical specifications matched, compliance results (YES/NO/PARTIAL), "
+                    "and explanatory responses. Ignore administrative details, buyer contact info, and generic RFP boilerplate."
+                ),
+                "observations_mission": (
+                    "Consolidate historical bidding requirements into stable patterns of compliance justifications."
+                )
+            })
+        else:
+            config_payload.update({
+                "reflect_mission": (
+                    "You are a senior compliance auditor. You ground your advice in engineering experience and audit logs."
+                ),
+                "retain_mission": (
+                    "Always extract expert engineering reviews, commentary on equipment compliance, past audit justifications, and approved workarounds."
+                ),
+                "observations_mission": (
+                    "Consolidate recurring engineering commentary on equipment compliance."
+                )
+            })
+
+        url = f"{self.base_url}/v1/default/banks/{bank_id}/config"
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json"
+        }
+        data_bytes = json.dumps(config_payload).encode('utf-8')
+        req = urllib.request.Request(
+            url,
+            data=data_bytes,
+            headers=headers,
+            method="PATCH"
+        )
+        try:
+            with urllib.request.urlopen(req) as response:
+                pass
+        except Exception as e:
+            print(f"Warning: Failed to apply Hindsight bank config template to {bank_id}: {e}")
 
     def upload_document(self, filename: str, content: str, vendor_name: str) -> str:
         """Nạp tài liệu Markdown (tự động phân tách theo trang) vào Hindsight Memory Bank tương ứng của hãng."""
