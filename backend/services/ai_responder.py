@@ -242,7 +242,7 @@ class AIResponder:
             logs_list.append("Kích hoạt luồng tinh chỉnh bằng LLM (gpt-oss-20b)...")
             # Tạo danh sách các đoạn trích dẫn để gửi cho LLM chọn lọc
             snippets_text = ""
-            for idx, item in enumerate(results[:5]):
+            for idx, item in enumerate(results[:10]):
                 meta = item.get("metadata", {}) or {}
                 doc_id_val = item.get("document_id") or ""
                 doc_name = re.sub(r'_page_\d+$', '', doc_id_val).replace(".md", "")
