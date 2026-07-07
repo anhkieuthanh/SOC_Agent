@@ -23,6 +23,7 @@ const getComplianceLabel = (status: string | null) => {
   if (status === 'YES') return 'Đáp ứng';
   if (status === 'NO') return 'Không đáp ứng';
   if (status === 'PARTIAL') return 'Đáp ứng 1 phần';
+  if (status === 'NO_DATA') return 'Không có dữ liệu';
   return 'CHƯA TRẢ LỜI';
 };
 
@@ -144,12 +145,14 @@ const RequirementRow = ({
             <option value="YES">Đáp ứng</option>
             <option value="PARTIAL">Đáp ứng 1 phần</option>
             <option value="NO">Không đáp ứng</option>
+            <option value="NO_DATA">Không có dữ liệu</option>
           </select>
         ) : (
           <span className={`badge ${
             req.compliance_status === 'YES' ? 'badge-success' :
             req.compliance_status === 'NO' ? 'badge-danger' :
-            req.compliance_status === 'PARTIAL' ? 'badge-warning' : 'badge-neutral'
+            req.compliance_status === 'PARTIAL' ? 'badge-warning' :
+            req.compliance_status === 'NO_DATA' ? 'badge-info' : 'badge-neutral'
           }`}>
             {getComplianceLabel(req.compliance_status)}
           </span>
