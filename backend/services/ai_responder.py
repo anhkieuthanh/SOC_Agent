@@ -108,6 +108,7 @@ class AIResponder:
         logs_list.append(f"Gửi truy vấn song song sang Hindsight: '{query_text}'")
         results = []
         banks_to_query = [vendor_bank, cust_bank, exp_bank]
+        successful_recalls = 0
         
         with ThreadPoolExecutor(max_workers=len(banks_to_query)) as executor:
             future_to_bank = {
@@ -121,6 +122,7 @@ class AIResponder:
                     recall_data = future.result()
                     b_results = recall_data.get("results", [])
                     results.extend(b_results)
+                    successful_recalls += 1
                     logs_list.append(f"  - Tìm kiếm trong bank '{b_id}': Lấy về {len(b_results)} kết quả.")
                 except Exception as e:
                     # Bỏ qua nếu bank 404 (chưa tồn tại)
@@ -130,6 +132,20 @@ class AIResponder:
                     # Ghi nhận các lỗi kết nối/xác thực khác
                     logs_list.append(f"  - LỖI truy vấn bank '{b_id}': {str(e)}")
                     print(f"Recall failed for bank {b_id}: {str(e)}")
+
+        # Update embedding and rerank costs in database
+        if requirement.project_id and successful_recalls > 0:
+            embedding_cost = 0.00005 * successful_recalls
+            rerank_cost = 0.00010 * successful_recalls
+            total_recall_cost = embedding_cost + rerank_cost
+            
+            from backend.database.models import Project
+            project = self.db.query(Project).filter(Project.id == requirement.project_id).first()
+            if project:
+                project.api_cost_embedding = float(project.api_cost_embedding or 0.0) + embedding_cost
+                project.api_cost_rerank = float(project.api_cost_rerank or 0.0) + rerank_cost
+                project.api_cost = float(project.api_cost or 0.0) + total_recall_cost
+                self.db.commit()
 
         if not results:
             logs_list.append("Lỗi: Không tìm thấy bất kỳ tài liệu thô hay quan sát nào khớp từ Hindsight Recall.")
@@ -227,7 +243,17 @@ class AIResponder:
             # Tạo danh sách các đoạn trích dẫn để gửi cho LLM chọn lọc
             snippets_text = ""
             for idx, item in enumerate(results[:5]):
-                snippets_text += f"--- ĐOẠN VĂN BẢN {idx} ---\n{item.get('text', '')}\n\n"
+                meta = item.get("metadata", {}) or {}
+                doc_id_val = item.get("document_id") or ""
+                doc_name = re.sub(r'_page_\d+$', '', doc_id_val).replace(".md", "")
+                page = meta.get("page", "1")
+                heading = meta.get("heading", "Tổng quan")
+                
+                snippets_text += (
+                    f"--- ĐOẠN VĂN BẢN {idx} ---\n"
+                    f"[Nguồn: {doc_name} | Trang: {page} | Đề mục: {heading}]\n"
+                    f"{item.get('text', '')}\n\n"
+                )
 
             system_prompt = (
                 "Bạn là một chuyên gia đối chiếu thông số kỹ thuật thầu. Hãy so sánh yêu cầu kỹ thuật của hồ sơ mời thầu (RFP) "
@@ -238,7 +264,7 @@ class AIResponder:
                 "  \"refined_bid_spec\": \"Thông số đáp ứng thực tế của thiết bị một cách cực kỳ ngắn gọn, ví dụ: '12.4kW' hoặc '10GbE', không dài dòng giải thích.\",\n"
                 "  \"response_text\": \"Giải trình ngắn gọn bằng tiếng Việt chứng minh sự đáp ứng.\",\n"
                 "  \"source_chunk_index\": <chỉ số (0-based) của 'ĐOẠN VĂN BẢN' mà bạn đã dùng để lấy thông tin trả lời, ví dụ: 0 hoặc 1. Trả về null nếu không dùng đoạn nào>,\n"
-                "  \"proven_heading\": \"Tiêu đề mục nhỏ nhất (ví dụ: '## 4.2.1 Giao thức Modbus' hoặc '### 5.1 Cổng giao tiếp') chứa thông tin đối chiếu này. Quét ngược lên phía trên các đoạn văn bản được chọn để tìm tiêu đề gần nhất bắt đầu bằng ký tự '#'. Nếu tiêu đề bắt đầu ở trang trước đó (không nằm trong đoạn trích), hãy suy luận logic và trả về đề mục chính xác. Nếu không tìm thấy, trả về 'Tổng quan'.\"\n"
+                "  \"proven_heading\": \"Tiêu đề mục nhỏ nhất chứa thông tin đối chiếu này. Hãy kiểm tra nhãn '[Đề mục: ...]' tại phần đầu của ĐOẠN VĂN BẢN được chọn. Nếu văn bản trong đoạn chứa tiêu đề chi tiết hơn (như mục con có dấu #), hãy trả về tiêu đề chi tiết đó. Tuyệt đối không tự động trả về 'Tổng quan' nếu nhãn '[Đề mục: ...]' của đoạn văn bản được chọn chứa một tiêu đề cụ thể.\"\n"
                 "}\n\n"
                 "Quy tắc tinh chỉnh refined_bid_spec:\n"
                 "- Trích xuất ĐÚNG và CHỈ thông số đáp ứng thực tế của thiết bị từ tài liệu hãng phù hợp với yêu cầu.\n"
@@ -253,6 +279,19 @@ class AIResponder:
             
             llm_response = self._call_llm_completion(system_prompt, user_prompt)
             if llm_response and isinstance(llm_response, dict):
+                usage = llm_response.pop("_usage", {})
+                prompt_tokens = usage.get("prompt_tokens", 0)
+                completion_tokens = usage.get("completion_tokens", 0)
+                llm_cost = (prompt_tokens * 0.0015 + completion_tokens * 0.0020) / 1000.0
+                
+                if requirement.project_id and llm_cost > 0:
+                    from backend.database.models import Project
+                    project = self.db.query(Project).filter(Project.id == requirement.project_id).first()
+                    if project:
+                        project.api_cost_llm = float(project.api_cost_llm or 0.0) + llm_cost
+                        project.api_cost = float(project.api_cost or 0.0) + llm_cost
+                        self.db.commit()
+
                 llm_status = llm_response.get("compliance_status", "YES")
                 if llm_status in ["YES", "NO", "PARTIAL", "NO_DATA"]:
                     status = llm_status
@@ -486,7 +525,14 @@ class AIResponder:
             with urllib.request.urlopen(req, timeout=30) as response:
                 res_data = json.loads(response.read().decode('utf-8'))
                 content = res_data["choices"][0]["message"]["content"]
-                return json.loads(content)
+                result = json.loads(content)
+                if isinstance(result, dict):
+                    usage = res_data.get("usage", {})
+                    result["_usage"] = {
+                        "prompt_tokens": usage.get("prompt_tokens", 0),
+                        "completion_tokens": usage.get("completion_tokens", 0)
+                    }
+                return result
         except Exception as e:
             print(f"LLM Gateway call failed: {str(e)}")
             return None
@@ -548,6 +594,19 @@ class AIResponder:
         try:
             translation_res = self._call_llm_completion(system_prompt, user_prompt)
             if translation_res and isinstance(translation_res, dict):
+                usage = translation_res.pop("_usage", {})
+                prompt_tokens = usage.get("prompt_tokens", 0)
+                completion_tokens = usage.get("completion_tokens", 0)
+                llm_cost = (prompt_tokens * 0.0015 + completion_tokens * 0.0020) / 1000.0
+                
+                if project_id and llm_cost > 0:
+                    from backend.database.models import Project
+                    project = self.db.query(Project).filter(Project.id == project_id).first()
+                    if project:
+                        project.api_cost_llm = float(project.api_cost_llm or 0.0) + llm_cost
+                        project.api_cost = float(project.api_cost or 0.0) + llm_cost
+                        self.db.commit()
+
                 translated = translation_res.get("translated_query")
                 if translated:
                     query_text = translated

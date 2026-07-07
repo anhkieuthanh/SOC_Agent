@@ -358,6 +358,41 @@ def test_respond_to_requirement_parallel_banks_recall(db_session: Session):
     assert "PoE Specifications" in req.reference_text
 
 
+def test_prompt_snippets_contain_metadata_tags(db_session: Session):
+    """Verify that the generated prompt contains structured metadata tags for the LLM"""
+    mock_hindsight = MagicMock()
+    responder = AIResponder(db=db_session, hindsight_client=mock_hindsight)
+
+    # 1. Setup mock results with metadata
+    results = [
+        {
+            "text": "Catalyst 9300 specs",
+            "document_id": "cisco_9300_page_3",
+            "metadata": {"page": "3", "heading": "4.2 PoE Configuration"}
+        }
+    ]
+
+    # Call private method to compile prompts if any, or mock LLM call to capture parameters
+    with patch.object(responder, "_call_llm_completion", return_value={"compliance_status": "YES"}) as mock_llm:
+        # Trigger respond
+        project = Project(name="Test", customer_name="Customer")
+        db_session.add(project)
+        db_session.commit()
+        req = ProjectRequirement(project_id=project.id, requirement_text="PoE", row_index=1)
+        db_session.add(req)
+        db_session.commit()
+        
+        with patch.object(responder, "_call_hindsight_recall", return_value={"results": results}):
+            responder.respond_to_requirement(str(req.id), vendor_name="Cisco")
+        
+        # Verify the captured prompt contains metadata tags
+        assert mock_llm.called
+        called_args = mock_llm.call_args[0]
+        captured_prompt = called_args[1]  # user_prompt is the second positional argument
+        assert "[Nguồn: cisco_9300 | Trang: 3 | Đề mục: 4.2 PoE Configuration]" in captured_prompt
+
+
+
 
 
 
