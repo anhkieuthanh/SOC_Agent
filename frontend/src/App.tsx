@@ -66,11 +66,6 @@ function App() {
           <Briefcase size={24} style={{ color: 'var(--primary)' }} />
           <span>RFP Assistant AI</span>
         </div>
-        <div className="header-meta">
-          <span style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
-            Phiên bản 1.0.0
-          </span>
-        </div>
       </header>
 
       {/* Main Content Area */}

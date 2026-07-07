@@ -163,3 +163,42 @@ async def test_rerun_project(async_db_session: AsyncSession, mock_db_data, monke
     # Celery được kích hoạt
     assert len(celery_called) == 1
     assert celery_called[0] == str(project.id)
+
+
+@pytest.mark.asyncio
+async def test_reprocess_project(async_db_session: AsyncSession, mock_db_data, monkeypatch):
+    project, req = mock_db_data
+    client = get_test_client(async_db_session)
+    
+    # Mock Celery delay task
+    celery_called = []
+    def mock_delay(project_id_str):
+        celery_called.append(project_id_str)
+        
+    from backend.worker import tasks
+    monkeypatch.setattr(tasks.process_rfp_task, "delay", mock_delay)
+    
+    # Kích hoạt reprocess
+    project.rfp_file_minio_path = "test-bucket/test-rfp.xlsx"
+    await async_db_session.commit()
+    
+    response = client.post(f"/api/projects/{project.id}/reprocess")
+    assert response.status_code == 200
+    
+    # Đối soát DB: ProjectRequirement đã bị xóa
+    q = select(ProjectRequirement).filter(ProjectRequirement.project_id == project.id)
+    res = await async_db_session.execute(q)
+    remaining = len(res.scalars().all())
+    assert remaining == 0
+    
+    # Trạng thái project được reset
+    await async_db_session.refresh(project)
+    assert project.status == "PROCESSING"
+    assert project.processed_rows == 0
+    assert project.api_cost == 0.0
+    assert project.result_file_minio_path is None
+    assert project.zip_file_minio_path is None
+    
+    # Celery được kích hoạt
+    assert len(celery_called) == 1
+    assert celery_called[0] == str(project.id)

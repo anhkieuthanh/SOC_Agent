@@ -596,18 +596,13 @@
   gap: 20px;
 }
 
-/* Project Card actions (Edit/Delete/Stop) */
 .project-card-actions {
   display: flex;
   align-items: center;
   gap: 6px;
-  opacity: 0;
+  opacity: 1;
   transition: opacity 0.2s;
   margin-left: 8px;
-}
-
-.project-card:hover .project-card-actions {
-  opacity: 1;
 }
 
 .project-card-actions .icon-btn {

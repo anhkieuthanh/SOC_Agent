@@ -29,6 +29,9 @@ class ProjectResponse(BaseModel):
     created_at: datetime
     elapsed_time_seconds: Optional[int] = None
     api_cost: float
+    api_cost_llm: float
+    api_cost_embedding: float
+    api_cost_rerank: float
     rfp_file_minio_path: Optional[str] = None
     rfp_original_filename: Optional[str] = None
     result_file_minio_path: Optional[str] = None
@@ -879,12 +882,49 @@ async def reprocess_project(project_id: str, db: AsyncSession = Depends(get_db))
         delete(ProjectRequirement).where(ProjectRequirement.project_id == proj_uuid)
     )
 
-    # 2. Reset counters
+    # 1b. Xóa các file cũ của project trong Minio (nếu có)
+    storage = MinIOStorage(
+        endpoint_url=f"http://{os.getenv('MINIO_ENDPOINT', '127.0.0.1:9000')}",
+        access_key=os.getenv("MINIO_ACCESS_KEY", "minioadmin"),
+        secret_key=os.getenv("MINIO_SECRET_KEY", "minioadmin"),
+        secure=False
+    )
+    if project.result_file_minio_path:
+        parts = project.result_file_minio_path.split("/", 1)
+        if len(parts) == 2:
+            try:
+                storage.delete_file(parts[0], parts[1])
+            except Exception as e:
+                print(f"Warning: failed to delete result file from minio: {e}")
+    if project.zip_file_minio_path:
+        parts = project.zip_file_minio_path.split("/", 1)
+        if len(parts) == 2:
+            try:
+                storage.delete_file(parts[0], parts[1])
+            except Exception as e:
+                print(f"Warning: failed to delete zip file from minio: {e}")
+
+    # 2. Reset counters & status & costs
     project.status = "PROCESSING"
     project.total_rows = 0
     project.processed_rows = 0
+    project.elapsed_time_seconds = None
+    project.api_cost = 0.0
+    project.api_cost_llm = 0.0
+    project.api_cost_embedding = 0.0
+    project.api_cost_rerank = 0.0
+    project.result_file_minio_path = None
+    project.zip_file_minio_path = None
+
     await db.commit()
-    await db.refresh(project)
+    
+    # Re-fetch project with customer joined load to prevent lazy-load MissingGreenlet errors
+    refreshed_result = await db.execute(
+        select(Project)
+        .options(joinedload(Project.customer))
+        .filter(Project.id == proj_uuid)
+    )
+    project = refreshed_result.scalars().first()
 
     # 3. Kích hoạt Celery task mới
     try:
@@ -1043,12 +1083,18 @@ async def get_dashboard_stats(db: AsyncSession = Depends(get_db)):
     avg_time_hours = avg_time_seconds / 3600.0
     # 4. Chi phí API thực tế
     total_cost = await db.scalar(select(func.sum(Project.api_cost))) or 0.0
+    total_llm = await db.scalar(select(func.sum(Project.api_cost_llm))) or 0.0
+    total_emb = await db.scalar(select(func.sum(Project.api_cost_embedding))) or 0.0
+    total_rerank = await db.scalar(select(func.sum(Project.api_cost_rerank))) or 0.0
 
     return {
         "total_projects": total_projects,
         "running_projects": running_projects,
         "average_processing_time": float(avg_time_hours),
-        "total_api_cost": float(total_cost)
+        "total_api_cost": float(total_cost),
+        "total_api_cost_llm": float(total_llm),
+        "total_api_cost_embedding": float(total_emb),
+        "total_api_cost_rerank": float(total_rerank)
     }
 
 
@@ -1273,6 +1319,9 @@ async def rerun_project_analysis(
     project.processed_rows = 0
     project.elapsed_time_seconds = None
     project.api_cost = 0.0
+    project.api_cost_llm = 0.0
+    project.api_cost_embedding = 0.0
+    project.api_cost_rerank = 0.0
     project.result_file_minio_path = None
     project.zip_file_minio_path = None
 

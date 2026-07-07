@@ -23,6 +23,9 @@ class ProjectBriefResponse(BaseModel):
     status: str
     created_at: datetime
     api_cost: float
+    api_cost_llm: float
+    api_cost_embedding: float
+    api_cost_rerank: float
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -185,7 +188,10 @@ async def get_customer_detail(customer_id: str, db: AsyncSession = Depends(get_d
                 name=p.name,
                 status=p.status,
                 created_at=p.created_at,
-                api_cost=float(p.api_cost)
+                api_cost=float(p.api_cost),
+                api_cost_llm=float(p.api_cost_llm or 0.0),
+                api_cost_embedding=float(p.api_cost_embedding or 0.0),
+                api_cost_rerank=float(p.api_cost_rerank or 0.0)
             ) for p in projects
         ],
         documents=documents_list
