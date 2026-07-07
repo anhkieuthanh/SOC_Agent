@@ -347,7 +347,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
 
   // Search & Filters states
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterStatus, setFilterStatus] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'>('ALL');
+  const [filterStatus, setFilterStatus] = useState<'ALL' | 'YES' | 'REVIEW'>('ALL');
 
   // Bulk actions states
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -448,7 +448,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
       if (res.ok) {
         setActiveWorkspaceTab('compliance');
         if (project) {
-          setProject({ ...project, status: 'PROCESSING', processed_rows: 0 });
+          setProject({ ...project, status: 'PROCESSING', processed_rows: 0, result_file_minio_path: null, zip_file_minio_path: null });
         }
         fetchData();
       }
@@ -665,9 +665,8 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
 
     const matchesStatus =
       filterStatus === 'ALL' ||
-      (filterStatus === 'PENDING' && req.approval_status === 'PENDING') ||
-      (filterStatus === 'APPROVED' && req.approval_status === 'APPROVED' && (req.compliance_status === 'YES' || req.compliance_status === 'PARTIAL')) ||
-      (filterStatus === 'REJECTED' && req.compliance_status === 'NO');
+      (filterStatus === 'YES' && req.compliance_status === 'YES') ||
+      (filterStatus === 'REVIEW' && req.compliance_status !== 'YES');
 
     return matchesSearch && matchesStatus;
   });
@@ -1059,22 +1058,16 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
                 Tất cả ({requirements.length})
               </button>
               <button 
-                className={`filter-tab ${filterStatus === 'PENDING' ? 'active' : ''}`}
-                onClick={() => setFilterStatus('PENDING')}
+                className={`filter-tab ${filterStatus === 'YES' ? 'active' : ''}`}
+                onClick={() => setFilterStatus('YES')}
               >
-                Chờ duyệt ({requirements.filter(r => r.approval_status === 'PENDING').length})
+                Đáp ứng ({requirements.filter(r => r.compliance_status === 'YES').length})
               </button>
               <button 
-                className={`filter-tab ${filterStatus === 'APPROVED' ? 'active' : ''}`}
-                onClick={() => setFilterStatus('APPROVED')}
+                className={`filter-tab ${filterStatus === 'REVIEW' ? 'active' : ''}`}
+                onClick={() => setFilterStatus('REVIEW')}
               >
-                Đồng ý ({requirements.filter(r => r.approval_status === 'APPROVED' && (r.compliance_status === 'YES' || r.compliance_status === 'PARTIAL')).length})
-              </button>
-              <button 
-                className={`filter-tab ${filterStatus === 'REJECTED' ? 'active' : ''}`}
-                onClick={() => setFilterStatus('REJECTED')}
-              >
-                Từ chối ({requirements.filter(r => r.compliance_status === 'REJECTED' || r.compliance_status === 'NO').length})
+                Review ({requirements.filter(r => r.compliance_status !== 'YES').length})
               </button>
             </div>
           </div>

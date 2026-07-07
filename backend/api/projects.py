@@ -1248,10 +1248,33 @@ async def rerun_project_analysis(
         )
 
     # 2. Reset project state
+    storage = MinIOStorage(
+        endpoint_url=f"http://{os.getenv('MINIO_ENDPOINT', '127.0.0.1:9000')}",
+        access_key=os.getenv("MINIO_ACCESS_KEY", "minioadmin"),
+        secret_key=os.getenv("MINIO_SECRET_KEY", "minioadmin"),
+        secure=False
+    )
+    if project.result_file_minio_path:
+        parts = project.result_file_minio_path.split("/", 1)
+        if len(parts) == 2:
+            try:
+                storage.delete_file(parts[0], parts[1])
+            except Exception as e:
+                print(f"Warning: failed to delete result file from minio: {e}")
+    if project.zip_file_minio_path:
+        parts = project.zip_file_minio_path.split("/", 1)
+        if len(parts) == 2:
+            try:
+                storage.delete_file(parts[0], parts[1])
+            except Exception as e:
+                print(f"Warning: failed to delete zip file from minio: {e}")
+
     project.status = "PROCESSING"
     project.processed_rows = 0
     project.elapsed_time_seconds = None
     project.api_cost = 0.0
+    project.result_file_minio_path = None
+    project.zip_file_minio_path = None
 
     await db.commit()
 
