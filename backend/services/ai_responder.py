@@ -340,19 +340,22 @@ class AIResponder:
                     if match:
                         best_ref_page = int(match.group(1)) + 1
                     
-                    # Ưu tiên page/heading từ metadata của chunk nếu có
+                    # Ưu tiên page từ metadata của chunk nếu có
                     meta = target_chunk.get("metadata", {}) or {}
                     if meta.get("page") is not None:
                         try:
                             best_ref_page = int(meta["page"])
                         except (ValueError, TypeError):
                             best_ref_page = meta["page"]
-                    # Thử lấy heading được LLM tự động trích xuất trước, nếu không có mới dùng metadata thô
+                    
+                    # Ưu tiên heading từ LLM tự động trích xuất nếu cụ thể, ngược lại dùng metadata thô
                     llm_heading = llm_response.get("proven_heading", "") if llm_response else ""
-                    if llm_heading:
+                    meta_heading = meta.get("heading", "Tổng quan")
+                    
+                    if llm_heading and llm_heading.lower().strip() != "tổng quan":
                         best_ref_heading = re.sub(r'^(#+)\s*', '', llm_heading).strip()
-                    elif meta.get("heading"):
-                        best_ref_heading = meta["heading"]
+                    else:
+                        best_ref_heading = meta_heading if meta_heading else "Tổng quan"
 
                 # Đóng gói kết quả tham chiếu chỉ cho trạng thái YES hoặc PARTIAL
                 if status in ["YES", "PARTIAL"] and best_ref_doc_name:
@@ -414,8 +417,8 @@ class AIResponder:
                         best_ref_page = int(meta["page"])
                     except (ValueError, TypeError):
                         best_ref_page = meta["page"]
-                if meta.get("heading"):
-                    best_ref_heading = meta["heading"]
+                meta_heading = meta.get("heading", "Tổng quan")
+                best_ref_heading = meta_heading if meta_heading else "Tổng quan"
 
             if status in ["YES", "PARTIAL"] and best_ref_doc_name:
                 ref_citation = f'Tham chiếu tài liệu "{best_ref_doc_name}" trang {best_ref_page} mục {best_ref_heading}'

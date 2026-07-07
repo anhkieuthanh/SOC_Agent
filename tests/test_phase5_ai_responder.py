@@ -392,6 +392,101 @@ def test_prompt_snippets_contain_metadata_tags(db_session: Session):
         assert "[Nguồn: cisco_9300 | Trang: 3 | Đề mục: 4.2 PoE Configuration]" in captured_prompt
 
 
+def test_reference_extraction_uses_chunk_metadata_heading(db_session: Session):
+    """Verify backend falls back to chunk metadata heading if LLM returns Overview or empty"""
+    mock_hindsight = MagicMock()
+    responder = AIResponder(db=db_session, hindsight_client=mock_hindsight)
+
+    vendor_doc = VendorDocument(
+        vendor_name="Cisco",
+        document_name="Cisco_Spec.docx",
+        minio_path="vendor-docs/Cisco/spec.docx",
+        hindsight_doc_id="cisco_spec",
+        file_hash="54321"
+    )
+    db_session.add(vendor_doc)
+    
+    project = Project(name="Test", customer_name="Customer")
+    db_session.add(project)
+    db_session.commit()
+    req = ProjectRequirement(project_id=project.id, requirement_text="PoE", row_index=1)
+    db_session.add(req)
+    db_session.commit()
+
+    results = [
+        {
+            "text": "PoE details here",
+            "document_id": "cisco_spec_page_4",
+            "metadata": {"page": "4", "heading": "4.2 PoE Config"}
+        }
+    ]
+
+    llm_resp = {
+        "compliance_status": "YES",
+        "refined_bid_spec": "30W PoE+",
+        "response_text": "Hỗ trợ PoE 30W",
+        "source_chunk_index": 0,
+        "proven_heading": "Tổng quan"  # Overview returned by LLM should fall back to metadata heading
+    }
+
+    with patch.object(responder, "_call_hindsight_recall", return_value={"results": results}), \
+         patch.object(responder, "_call_llm_completion", return_value=llm_resp):
+        responder.respond_to_requirement(str(req.id), vendor_name="Cisco")
+
+    db_session.refresh(req)
+    assert req.compliance_status == "YES"
+    # Heading should be extracted from metadata since LLM returned "Tổng quan"
+    assert "mục 4.2 PoE Config" in req.reference_text
+    assert "trang 4" in req.reference_text
+
+
+def test_reference_extraction_uses_llm_proven_heading(db_session: Session):
+    """Verify backend prefers LLM heading if it is a specific subheading"""
+    mock_hindsight = MagicMock()
+    responder = AIResponder(db=db_session, hindsight_client=mock_hindsight)
+
+    vendor_doc = VendorDocument(
+        vendor_name="Cisco",
+        document_name="Cisco_Spec.docx",
+        minio_path="vendor-docs/Cisco/spec.docx",
+        hindsight_doc_id="cisco_spec",
+        file_hash="54321"
+    )
+    db_session.add(vendor_doc)
+    
+    project = Project(name="Test", customer_name="Customer")
+    db_session.add(project)
+    db_session.commit()
+    req = ProjectRequirement(project_id=project.id, requirement_text="PoE", row_index=1)
+    db_session.add(req)
+    db_session.commit()
+
+    results = [
+        {
+            "text": "PoE details here",
+            "document_id": "cisco_spec_page_4",
+            "metadata": {"page": "4", "heading": "4.2 PoE Config"}
+        }
+    ]
+
+    llm_resp = {
+        "compliance_status": "YES",
+        "refined_bid_spec": "30W PoE+",
+        "response_text": "Hỗ trợ PoE 30W",
+        "source_chunk_index": 0,
+        "proven_heading": "### 4.2.1 SFP PoE Ports"  # LLM returned detailed heading
+    }
+
+    with patch.object(responder, "_call_hindsight_recall", return_value={"results": results}), \
+         patch.object(responder, "_call_llm_completion", return_value=llm_resp):
+        responder.respond_to_requirement(str(req.id), vendor_name="Cisco")
+
+    db_session.refresh(req)
+    # Heading should use the LLM's detailed proven heading without '#' symbols
+    assert "mục 4.2.1 SFP PoE Ports" in req.reference_text
+
+
+
 
 
 
