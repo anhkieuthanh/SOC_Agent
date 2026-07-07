@@ -367,6 +367,13 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
   const [editBidSpec, setEditBidSpec] = useState<string>('');
   const [editReferenceText, setEditReferenceText] = useState<string>('');
 
+  const [pageSize, setPageSize] = useState<number>(25);
+  const [currentPage, setCurrentPage] = useState<number>(0);
+
+  useEffect(() => {
+    setCurrentPage(0);
+  }, [searchQuery, filterStatus]);
+
   // Comment & Knowledge Contribution states
   const [commentModalReq, setCommentModalReq] = useState<Requirement | null>(null);
   const [commentText, setCommentText] = useState('');
@@ -1137,34 +1144,110 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
                 <AlertCircle size={32} className="text-muted" />
                 <p>Không tìm thấy yêu cầu kỹ thuật phù hợp với bộ lọc.</p>
               </div>
-            ) : (
-              <List
-                rowCount={filteredRequirements.length}
-                rowHeight={64}
-                rowComponent={RequirementRow as any}
-                rowProps={{ 
-                  requirements: filteredRequirements, 
-                  onApprove: handleApprove, 
-                  onReject: handleReject,
-                  selectedIds,
-                  onToggleSelect: handleToggleSelect,
-                  onShowHistory: handleShowHistory,
-                  editingRequirementId,
-                  onDoubleClickRow: handleDoubleClickRow,
-                  onSaveEdit: handleSaveEdit,
-                  onCancelEdit: handleCancelEdit,
-                  editComplianceStatus,
-                  setEditComplianceStatus,
-                  editBidSpec,
-                  setEditBidSpec,
-                  editReferenceText,
-                  setEditReferenceText,
-                  onOpenCommentModal: handleOpenCommentModal
-                } as any}
-                style={{ height: 500, width: '100%' }}
-              />
-            )}
+            ) : (() => {
+              const startIndex = currentPage * pageSize;
+              const endIndex = startIndex + pageSize;
+              const slicedRequirements = filteredRequirements.slice(startIndex, endIndex);
+              return (
+                <List
+                  rowCount={slicedRequirements.length}
+                  rowHeight={64}
+                  rowComponent={RequirementRow as any}
+                  rowProps={{ 
+                    requirements: slicedRequirements, 
+                    onApprove: handleApprove, 
+                    onReject: handleReject,
+                    selectedIds,
+                    onToggleSelect: handleToggleSelect,
+                    onShowHistory: handleShowHistory,
+                    editingRequirementId,
+                    onDoubleClickRow: handleDoubleClickRow,
+                    onSaveEdit: handleSaveEdit,
+                    onCancelEdit: handleCancelEdit,
+                    editComplianceStatus,
+                    setEditComplianceStatus,
+                    editBidSpec,
+                    setEditBidSpec,
+                    editReferenceText,
+                    setEditReferenceText,
+                    onOpenCommentModal: handleOpenCommentModal
+                  } as any}
+                  style={{ height: Math.min(slicedRequirements.length * 64 + 10, 1610), width: '100%' }}
+                />
+              );
+            })()}
           </div>
+
+          {/* Pagination Controls */}
+          {filteredRequirements.length > 0 && (
+            <div className="table-pagination-bar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px', borderTop: '1px solid var(--border-color)', fontSize: '13px', background: 'rgba(255, 255, 255, 0.02)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span>Hiển thị:</span>
+                <select
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setCurrentPage(0);
+                  }}
+                  style={{ background: 'var(--neutral-bg)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', padding: '4px 8px', borderRadius: '4px', cursor: 'pointer', outline: 'none' }}
+                >
+                  <option value={10}>10 dòng</option>
+                  <option value={25}>25 dòng</option>
+                  <option value={50}>50 dòng</option>
+                  <option value={100}>100 dòng</option>
+                </select>
+                <span style={{ color: 'var(--text-secondary)' }}>
+                  (Dòng {currentPage * pageSize + 1} - {Math.min((currentPage + 1) * pageSize, filteredRequirements.length)} trong tổng số {filteredRequirements.length} dòng)
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <button
+                  disabled={currentPage === 0}
+                  onClick={() => setCurrentPage(prev => prev - 1)}
+                  className="btn btn-secondary"
+                  style={{ padding: '4px 10px', fontSize: '12px', height: 'auto', minWidth: 'auto', minHeight: 'auto' }}
+                >
+                  Trước
+                </button>
+                {(() => {
+                  const totalPages = Math.ceil(filteredRequirements.length / pageSize);
+                  const pagesToShow: (number | string)[] = [];
+                  for (let i = 0; i < totalPages; i++) {
+                    if (i === 0 || i === totalPages - 1 || Math.abs(i - currentPage) <= 2) {
+                      pagesToShow.push(i);
+                    } else if (pagesToShow[pagesToShow.length - 1] !== '...') {
+                      pagesToShow.push('...');
+                    }
+                  }
+                  return pagesToShow.map((p, idx) => {
+                    if (p === '...') {
+                      return <span key={`dots-${idx}`} style={{ padding: '0 4px', color: 'var(--text-secondary)' }}>...</span>;
+                    }
+                    const pageIndex = p as number;
+                    return (
+                      <button
+                        key={pageIndex}
+                        onClick={() => setCurrentPage(pageIndex)}
+                        className={`btn ${currentPage === pageIndex ? 'btn-primary' : 'btn-secondary'}`}
+                        style={{ padding: '4px 10px', fontSize: '12px', height: 'auto', minWidth: 'auto', minHeight: 'auto', background: currentPage === pageIndex ? 'var(--primary)' : 'transparent', borderColor: currentPage === pageIndex ? 'var(--primary)' : 'var(--border-color)', color: currentPage === pageIndex ? '#fff' : 'var(--text-secondary)' }}
+                      >
+                        {pageIndex + 1}
+                      </button>
+                    );
+                  });
+                })()}
+                <button
+                  disabled={currentPage >= Math.ceil(filteredRequirements.length / pageSize) - 1}
+                  onClick={() => setCurrentPage(prev => prev + 1)}
+                  className="btn btn-secondary"
+                  style={{ padding: '4px 10px', fontSize: '12px', height: 'auto', minWidth: 'auto', minHeight: 'auto' }}
+                >
+                  Sau
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
