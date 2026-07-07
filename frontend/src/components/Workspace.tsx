@@ -255,6 +255,78 @@ const RequirementRow = ({
   );
 };
 
+const GlossaryRow = ({ term, onSave, onApprove }: { term: any; onSave: (vi: string, en: string) => void; onApprove: (id: string) => void }) => {
+  const [val, setVal] = useState(term.english_translation);
+  const [editing, setEditing] = useState(false);
+
+  return (
+    <tr style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)', fontSize: '14px' }}>
+      <td style={{ padding: '12px 8px', fontWeight: 'bold', color: term.is_approved ? 'var(--text-primary)' : '#ffad33' }}>
+        {term.vietnamese_term}
+      </td>
+      <td style={{ padding: '12px 8px' }}>
+        {editing ? (
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <input
+              type="text"
+              value={val}
+              onChange={(e) => setVal(e.target.value)}
+              className="mock-input"
+              style={{ background: '#2b2b36', border: '1px solid #444', color: '#fff', padding: '4px 8px', borderRadius: '4px', fontSize: '13px', width: '250px' }}
+            />
+            <button
+              onClick={() => {
+                onSave(term.vietnamese_term, val);
+                setEditing(false);
+              }}
+              style={{ background: 'var(--primary)', color: '#fff', border: 'none', padding: '4px 8px', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+            >
+              Lưu
+            </button>
+            <button
+              onClick={() => {
+                setVal(term.english_translation);
+                setEditing(false);
+              }}
+              style={{ background: '#444', color: '#fff', border: 'none', padding: '4px 8px', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+            >
+              Hủy
+            </button>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <span>{val}</span>
+            <button
+              onClick={() => setEditing(true)}
+              style={{ background: 'none', border: 'none', color: 'var(--primary)', cursor: 'pointer', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '2px' }}
+            >
+              <Edit3 size={12} /> Sửa
+            </button>
+          </div>
+        )}
+      </td>
+      <td style={{ padding: '12px 8px' }}>
+        {term.is_approved ? (
+          <span style={{ background: '#14532d', color: '#22c55e', padding: '2px 8px', borderRadius: '12px', fontSize: '12px' }}>Đã duyệt toàn cục</span>
+        ) : (
+          <span style={{ background: '#4d3300', color: '#ffad33', padding: '2px 8px', borderRadius: '12px', fontSize: '12px' }}>Chờ duyệt dự án</span>
+        )}
+      </td>
+      <td style={{ padding: '12px 8px', textAlign: 'right' }}>
+        {!term.is_approved && (
+          <button
+            onClick={() => onApprove(term.id)}
+            style={{ background: '#22c55e', color: '#fff', border: 'none', padding: '4px 10px', borderRadius: '4px', cursor: 'pointer', fontSize: '12px', fontWeight: 'bold' }}
+          >
+            Duyệt toàn cục
+          </button>
+        )}
+      </td>
+    </tr>
+  );
+};
+
+
 export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
   const [project, setProject] = useState<Project | null>(null);
   const [requirements, setRequirements] = useState<Requirement[]>([]);
@@ -300,6 +372,85 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
   const [commentText, setCommentText] = useState('');
   const [commentTargetBank, setCommentTargetBank] = useState<'customer' | 'vendor' | 'experience'>('customer');
   const [submittingComment, setSubmittingComment] = useState(false);
+
+  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<'compliance' | 'glossary'>('compliance');
+  const [glossaryTerms, setGlossaryTerms] = useState<any[]>([]);
+  const [loadingGlossary, setLoadingGlossary] = useState(false);
+
+  const fetchGlossary = async () => {
+    try {
+      setLoadingGlossary(true);
+      const res = await fetch(`http://localhost:8000/api/projects/${projectId}/glossary`);
+      if (res.ok) {
+        const data = await res.json();
+        setGlossaryTerms(data);
+      }
+    } catch (err) {
+      console.error("Failed to fetch glossary", err);
+    } finally {
+      setLoadingGlossary(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeWorkspaceTab === 'glossary') {
+      fetchGlossary();
+    }
+  }, [activeWorkspaceTab, projectId]);
+
+  const handleSaveGlossaryTerm = async (viTerm: string, enTranslation: string) => {
+    try {
+      const res = await fetch(`http://localhost:8000/api/projects/${projectId}/glossary/save`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          vietnamese_term: viTerm,
+          english_translation: enTranslation
+        })
+      });
+      if (res.ok) {
+        fetchGlossary();
+      }
+    } catch (err) {
+      console.error("Failed to save glossary term", err);
+    }
+  };
+
+  const handleApproveGlossaryTerm = async (termId: string) => {
+    try {
+      const res = await fetch(`http://localhost:8000/api/projects/${projectId}/glossary/approve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          term_ids: [termId]
+        })
+      });
+      if (res.ok) {
+        fetchGlossary();
+      }
+    } catch (err) {
+      console.error("Failed to approve glossary term", err);
+    }
+  };
+
+  const handleRerunProject = async () => {
+    const confirmRerun = window.confirm("Bạn có chắc chắn muốn xóa kết quả phân tích cũ và chạy lại đối chiếu dựa trên từ điển chuyên ngành mới cập nhật?");
+    if (!confirmRerun) return;
+    try {
+      const res = await fetch(`http://localhost:8000/api/projects/${projectId}/rerun`, {
+        method: 'POST'
+      });
+      if (res.ok) {
+        setActiveWorkspaceTab('compliance');
+        if (project) {
+          setProject({ ...project, status: 'PROCESSING', processed_rows: 0 });
+        }
+        fetchData();
+      }
+    } catch (err) {
+      console.error("Failed to rerun project", err);
+    }
+  };
 
   const socketRef = useRef<WebSocket | null>(null);
   const pollingIntervalRef = useRef<number | null>(null);
@@ -871,8 +1022,46 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
         )}
       </div>
 
-      {/* Workspace Split Layout */}
-      <div className="workspace-split-layout" style={{ gridTemplateColumns: '1fr' }}>
+      {/* Workspace Tabs */}
+      <div className="workspace-tabs" style={{ display: 'flex', gap: '16px', marginBottom: '16px', borderBottom: '1px solid var(--border-color)', paddingBottom: '8px' }}>
+        <button
+          className={`tab-btn ${activeWorkspaceTab === 'compliance' ? 'active' : ''}`}
+          onClick={() => setActiveWorkspaceTab('compliance')}
+          style={{
+            background: 'none',
+            border: 'none',
+            borderBottom: activeWorkspaceTab === 'compliance' ? '2px solid var(--primary)' : '2px solid transparent',
+            color: activeWorkspaceTab === 'compliance' ? 'var(--primary)' : 'var(--text-secondary)',
+            padding: '8px 16px',
+            cursor: 'pointer',
+            fontWeight: 'bold',
+            fontSize: '14px'
+          }}
+        >
+          📋 Đối chiếu thầu (Compliance)
+        </button>
+        <button
+          className={`tab-btn ${activeWorkspaceTab === 'glossary' ? 'active' : ''}`}
+          onClick={() => setActiveWorkspaceTab('glossary')}
+          style={{
+            background: 'none',
+            border: 'none',
+            borderBottom: activeWorkspaceTab === 'glossary' ? '2px solid var(--primary)' : '2px solid transparent',
+            color: activeWorkspaceTab === 'glossary' ? 'var(--primary)' : 'var(--text-secondary)',
+            padding: '8px 16px',
+            cursor: 'pointer',
+            fontWeight: 'bold',
+            fontSize: '14px'
+          }}
+        >
+          📖 Từ điển chuyên ngành (Glossary)
+        </button>
+      </div>
+
+      {activeWorkspaceTab === 'compliance' && (
+        <>
+          {/* Workspace Split Layout */}
+          <div className="workspace-split-layout" style={{ gridTemplateColumns: '1fr' }}>
         {/* Bảng yêu cầu thầu ảo hóa */}
         <div className="table-panel glass-card">
           <div className="panel-header">
@@ -1052,6 +1241,60 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
               Bỏ chọn
             </button>
           </div>
+        </div>
+      )}
+
+        </>
+      )}
+
+      {activeWorkspaceTab === 'glossary' && (
+        <div className="glossary-panel glass-card" style={{ padding: '20px', minHeight: '500px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '18px', color: 'var(--text-primary)' }}>📖 Quản lý Từ điển Chuyên ngành cho Dự án</h3>
+              <p style={{ margin: '5px 0 0 0', fontSize: '13px', color: 'var(--text-secondary)' }}>
+                Duyệt hoặc chỉnh sửa các thuật ngữ tiếng Anh kỹ thuật để nâng cao độ chính xác khi đối chiếu thầu.
+              </p>
+            </div>
+            <button
+              className="btn btn-primary"
+              onClick={handleRerunProject}
+              style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'var(--primary)', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
+            >
+              <RefreshCw size={16} /> Chạy lại phân tích (Rerun)
+            </button>
+          </div>
+
+          {loadingGlossary ? (
+            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '200px' }}>
+              <RefreshCw className="spin" size={24} style={{ color: 'var(--primary)' }} />
+            </div>
+          ) : glossaryTerms.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-secondary)' }}>
+              Không phát hiện thuật ngữ kỹ thuật mới nào trong dự án này.
+            </div>
+          ) : (
+            <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '10px' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-secondary)', textAlign: 'left', fontSize: '13px' }}>
+                  <th style={{ padding: '12px 8px' }}>Từ khóa tiếng Việt</th>
+                  <th style={{ padding: '12px 8px' }}>Dịch tiếng Anh chuyên ngành</th>
+                  <th style={{ padding: '12px 8px' }}>Trạng thái</th>
+                  <th style={{ padding: '12px 8px', textAlign: 'right' }}>Hành động</th>
+                </tr>
+              </thead>
+              <tbody>
+                {glossaryTerms.map((term: any) => (
+                  <GlossaryRow
+                    key={term.id}
+                    term={term}
+                    onSave={handleSaveGlossaryTerm}
+                    onApprove={handleApproveGlossaryTerm}
+                  />
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       )}
 
