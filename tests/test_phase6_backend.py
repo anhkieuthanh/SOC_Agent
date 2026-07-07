@@ -111,10 +111,10 @@ async def test_approve_and_reject_flow(async_db_session: AsyncSession):
     
     # Reload để kiểm chứng
     await async_db_session.refresh(req)
-    assert req.compliance_status == "APPROVED"
+    assert req.approval_status == "APPROVED"
 
-    # Khôi phục trạng thái lại PENDING_REVIEW để test REJECT
-    req.compliance_status = "PENDING_REVIEW"
+    # Khôi phục trạng thái lại PENDING để test REJECT
+    req.approval_status = "PENDING"
     await async_db_session.commit()
 
     # 4. Test REJECT: Rollback trạng thái về phiên bản 1 trong history
@@ -123,6 +123,7 @@ async def test_approve_and_reject_flow(async_db_session: AsyncSession):
     
     await async_db_session.refresh(req)
     assert req.compliance_status == "YES"
+    assert req.approval_status == "PENDING"
     assert req.response_text == "Câu trả lời cũ phiên bản 1"
 
 @pytest.mark.asyncio
@@ -164,9 +165,10 @@ async def test_chatbot_interactive_flow(async_db_session: AsyncSession):
     assert "success" in chat_data
     assert chat_data["success"] is True
 
-    # Kiểm tra database đã tạo history và cập nhật requirement sang PENDING_REVIEW
+    # Kiểm tra database đã tạo history và cập nhật requirement sang PENDING và NO
     await async_db_session.refresh(req)
-    assert req.compliance_status == "PENDING_REVIEW"
+    assert req.compliance_status == "NO"
+    assert req.approval_status == "PENDING"
     assert req.response_text == "Không hỗ trợ SSO tại thời điểm hiện tại"
     assert req.current_version == 2
 
@@ -189,7 +191,26 @@ async def test_finalize_project(mock_overwriter_class, mock_storage_class, mock_
     mock_overwriter_instance = MagicMock()
     mock_overwriter_class.return_value = mock_overwriter_instance
     
-    mock_sync_session.return_value = MagicMock()
+    mock_db = MagicMock()
+    mock_sync_session.return_value = mock_db
+    
+    mock_sync_project = MagicMock()
+    mock_sync_project.created_at = None
+    mock_sync_project.result_file_minio_path = "rfp-results/projects/test-id/result/test_response.xlsx"
+    
+    def mock_query(model):
+        q = MagicMock()
+        if model == Project:
+            q.filter.return_value.first.return_value = mock_sync_project
+        else:
+            q.join.return_value.filter.return_value.all.return_value = []
+            q.filter.return_value.all.return_value = []
+        return q
+    mock_db.query.side_effect = mock_query
+
+    mock_storage = MagicMock()
+    mock_storage_class.return_value = mock_storage
+    mock_storage.download_file.return_value = b"fake file content"
 
     project = Project(
         name="Project Finalize",

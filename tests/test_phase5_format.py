@@ -60,6 +60,7 @@ def test_excel_merged_cell_overwrite(mock_storage_class, db_session: Session):
         requirement_text="Yêu cầu thầu Excel",
         row_index=1,
         compliance_status="YES",
+        bid_spec="Giải trình chi tiết",
         response_text="Giải trình chi tiết",
         coordinate_metadata={
             "type": "excel",
@@ -86,7 +87,7 @@ def test_excel_merged_cell_overwrite(mock_storage_class, db_session: Session):
     result_ws = result_wb["Sheet1"]
 
     # Giá trị phải được ghi vào ô gốc B2 (row=2, col=2) và C2 (row=2, col=3) thay vì B3/C3
-    assert result_ws.cell(row=2, column=2).value == "YES"
+    assert result_ws.cell(row=2, column=2).value == "Đáp ứng"
     assert result_ws.cell(row=2, column=3).value == "Giải trình chi tiết"
 
     # Ô B3 và C3 (phụ) không được có giá trị ghi đè độc lập
@@ -144,7 +145,7 @@ def test_word_style_preservation(mock_storage_class, db_session: Session):
         project_id=project.id,
         requirement_text="Yêu cầu thầu Word",
         row_index=1,
-        compliance_status="APPROVED",
+        compliance_status="NO",
         response_text="Phù hợp 100%",
         coordinate_metadata={
             "type": "table",
@@ -170,21 +171,21 @@ def test_word_style_preservation(mock_storage_class, db_session: Session):
     result_doc = Document(io.BytesIO(result_bytes))
     result_table = result_doc.tables[0]
     
-    # Kiểm tra ô status
-    res_cell_status = result_table.cell(1, 1)
+    # Kiểm tra ô status (Cột 1)
+    res_cell_status = result_table.rows[1].cells[1]
     assert len(res_cell_status.paragraphs) == 1
     res_run_status = res_cell_status.paragraphs[0].runs[0]
-    assert res_run_status.text == "APPROVED"
+    assert res_run_status.text == "Không đáp ứng"
     assert res_run_status.font.name == "Arial"
     assert res_run_status.font.size == Pt(14)
     assert res_run_status.bold is True
     assert res_run_status.font.color.rgb == RGBColor(255, 0, 0)
 
-    # Kiểm tra ô response
-    res_cell_resp = result_table.cell(1, 2)
+    # Kiểm tra ô response gốc (Cột 4)
+    res_cell_resp = result_table.rows[1].cells[4]
     assert len(res_cell_resp.paragraphs) == 1
     res_run_resp = res_cell_resp.paragraphs[0].runs[0]
-    assert res_run_resp.text == "Phù hợp 100%"
+    assert res_run_resp.text == "Response Text"
     assert res_run_resp.font.name == "Times New Roman"
     assert res_run_resp.font.size == Pt(12)
     assert res_run_resp.italic is True

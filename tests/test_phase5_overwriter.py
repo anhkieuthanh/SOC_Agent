@@ -56,7 +56,9 @@ def test_inplace_overwrite_word_table(mock_storage_class, db_session: Session):
         requirement_text="Yêu cầu 1: Hỗ trợ 10Gbps",
         row_index=1,
         compliance_status="YES",
-        response_text="Thiết bị đáp ứng đầy đủ.",
+        bid_spec="Thiết bị đáp ứng đầy đủ.",
+        reference_text="Ref doc",
+        response_text="Phản hồi thầu",
         coordinate_metadata={
             "type": "table",
             "table_index": 0,
@@ -75,20 +77,22 @@ def test_inplace_overwrite_word_table(mock_storage_class, db_session: Session):
 
     # 4. Kiểm chứng DB được cập nhật minio path kết quả
     db_session.refresh(project)
-    assert project.result_file_minio_path == f"rfp-results/{str(project.id)}.docx"
+    expected_path = f"rfp-results/projects/{str(project.id)}/result/Test Word Overwrite_response.docx"
+    assert project.result_file_minio_path == expected_path
 
     # Kiểm chứng mock upload nhận tệp Word đã điền đáp án
     mock_storage.upload_file.assert_called_once()
     call_args = mock_storage.upload_file.call_args[0]
     assert call_args[0] == "rfp-results"
-    assert call_args[1] == f"{str(project.id)}.docx"
+    assert call_args[1] == f"projects/{str(project.id)}/result/Test Word Overwrite_response.docx"
     
     # Đọc tệp tin Word đã ghi đè xem các ô được điền chính xác
     overwritten_bytes = call_args[2]
     overwritten_doc = Document(io.BytesIO(overwritten_bytes))
     overwritten_table = overwritten_doc.tables[0]
-    assert overwritten_table.cell(1, 1).text == "YES"
-    assert overwritten_table.cell(1, 2).text == "Thiết bị đáp ứng đầy đủ."
+    assert overwritten_table.rows[1].cells[1].text == "Đáp ứng"
+    assert overwritten_table.rows[1].cells[2].text == "Thiết bị đáp ứng đầy đủ."
+    assert overwritten_table.rows[1].cells[3].text == "Ref doc"
 
 @patch("backend.services.overwriter.MinIOStorage")
 def test_inplace_overwrite_excel_sheet(mock_storage_class, db_session: Session):
@@ -123,7 +127,9 @@ def test_inplace_overwrite_excel_sheet(mock_storage_class, db_session: Session):
         row_index=2,
         sheet_name="RFP_Requirements",
         compliance_status="YES",
-        response_text="Thiết bị đáp ứng đầy đủ.",
+        bid_spec="Thiết bị đáp ứng đầy đủ.",
+        reference_text="Ref doc",
+        response_text="Phản hồi thầu",
         coordinate_metadata={
             "type": "excel",
             "sheet_name": "RFP_Requirements",
@@ -142,17 +148,19 @@ def test_inplace_overwrite_excel_sheet(mock_storage_class, db_session: Session):
 
     # 4. Kiểm chứng DB được cập nhật minio path kết quả
     db_session.refresh(project)
-    assert project.result_file_minio_path == f"rfp-results/{str(project.id)}.xlsx"
+    expected_path = f"rfp-results/projects/{str(project.id)}/result/Test Excel Overwrite_response.xlsx"
+    assert project.result_file_minio_path == expected_path
 
     # Kiểm chứng mock upload nhận tệp Excel đã điền đáp án
     mock_storage.upload_file.assert_called_once()
     call_args = mock_storage.upload_file.call_args[0]
     assert call_args[0] == "rfp-results"
-    assert call_args[1] == f"{str(project.id)}.xlsx"
+    assert call_args[1] == f"projects/{str(project.id)}/result/Test Excel Overwrite_response.xlsx"
     
     # Đọc tệp tin Excel đã ghi đè xem các ô được điền chính xác
     overwritten_bytes = call_args[2]
     overwritten_wb = load_workbook(io.BytesIO(overwritten_bytes))
     overwritten_ws = overwritten_wb["RFP_Requirements"]
-    assert overwritten_ws.cell(row=2, column=2).value == "YES"
+    assert overwritten_ws.cell(row=2, column=2).value == "Đáp ứng"
     assert overwritten_ws.cell(row=2, column=3).value == "Thiết bị đáp ứng đầy đủ."
+    assert overwritten_ws.cell(row=2, column=4).value == "Ref doc"
