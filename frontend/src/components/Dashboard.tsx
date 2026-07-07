@@ -12,6 +12,9 @@ interface Project {
   created_at: string;
   elapsed_time_seconds: number | null;
   api_cost: number;
+  api_cost_llm?: number;
+  api_cost_embedding?: number;
+  api_cost_rerank?: number;
   rfp_file_minio_path: string | null;
   result_file_minio_path: string | null;
   zip_file_minio_path: string | null;
@@ -53,8 +56,16 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
     total_projects: 0,
     running_projects: 0,
     average_processing_time: 0.0,
-    total_api_cost: 0.0
+    total_api_cost: 0.0,
+    total_api_cost_llm: 0.0,
+    total_api_cost_embedding: 0.0,
+    total_api_cost_rerank: 0.0
   });
+
+  const [filterProjectStatus, setFilterProjectStatus] = useState<string>('ALL');
+  const [filterProjectCustomer, setFilterProjectCustomer] = useState<string>('ALL');
+  const [isNewCustomer, setIsNewCustomer] = useState(false);
+  const [wizardNewCustomerName, setWizardNewCustomerName] = useState('');
   
   // Modal states
   const [modalOpen, setModalOpen] = useState(false);
@@ -541,6 +552,23 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
     }));
   };
 
+  const resetCreateProjectForm = () => {
+    setProjectName('');
+    setSelectedProjectCustomerId('');
+    setSelectedFile(null);
+    setPreviewItems([]);
+    setTempFilePath(null);
+    setOriginalFilename('');
+    setColumnMappings({});
+    setGlobalReqCol(-1);
+    setGlobalStatusCol(-1);
+    setGlobalRespCol(-1);
+    setWizardStep(1);
+    setSubmitError(null);
+    setIsNewCustomer(false);
+    setWizardNewCustomerName('');
+  };
+
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
     
@@ -563,8 +591,26 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
     setSubmitError(null);
 
     try {
-      if (!projectName || !selectedProjectCustomerId || !tempFilePath) {
+      if (!projectName || (!selectedProjectCustomerId && !wizardNewCustomerName.trim()) || !tempFilePath) {
         throw new Error('Vui lòng điền đầy đủ thông tin và tải lên tệp RFP.');
+      }
+
+      let finalCustomerId = selectedProjectCustomerId;
+      if (isNewCustomer && wizardNewCustomerName.trim()) {
+        const custRes = await fetch('http://localhost:8000/api/customers', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ name: wizardNewCustomerName.trim() })
+        });
+        if (!custRes.ok) {
+          const errData = await custRes.json();
+          throw new Error(errData.detail || 'Không thể tạo mới khách hàng.');
+        }
+        const newCust = await custRes.json();
+        finalCustomerId = newCust.id;
+        fetchCustomers();
       }
 
       const activeVendors = Object.values(columnMappings)
@@ -574,7 +620,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
 
       const formData = new FormData();
       formData.append('name', projectName);
-      formData.append('customer_id', selectedProjectCustomerId);
+      formData.append('customer_id', finalCustomerId);
       formData.append('target_vendor', primaryVendor);
       
       const activeModels = Object.values(columnMappings)
@@ -615,18 +661,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
       const newProject = await response.json();
       setProjects((prev) => [newProject, ...prev]);
       
-      // Reset form
-      setProjectName('');
-      setSelectedProjectCustomerId('');
-      setSelectedFile(null);
-      setPreviewItems([]);
-      setTempFilePath(null);
-      setOriginalFilename('');
-      setColumnMappings({});
-      setGlobalReqCol(-1);
-      setGlobalStatusCol(-1);
-      setGlobalRespCol(-1);
-      setWizardStep(1);
+      resetCreateProjectForm();
       setModalOpen(false);
       
       // Chuyển trực tiếp tới Workspace dự án mới
@@ -639,6 +674,13 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
   };
 
 
+
+  const uniqueCustomers = Array.from(new Set(projects.map(p => p.customer_name))).filter(Boolean);
+  const filteredProjects = projects.filter(p => {
+    const matchesStatus = filterProjectStatus === 'ALL' || p.status === filterProjectStatus;
+    const matchesCustomer = filterProjectCustomer === 'ALL' || p.customer_name === filterProjectCustomer;
+    return matchesStatus && matchesCustomer;
+  });
 
   return (
     <div className="dashboard-container">
@@ -727,6 +769,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
                   <div className="kpi-content">
                     <span className="kpi-label">Tổng chi phí API</span>
                     <span className="kpi-value">${stats.total_api_cost.toFixed(4)}</span>
+                    <span style={{ fontSize: '11px', color: 'var(--text-secondary)', display: 'block', marginTop: '2px' }}>
+                      LLM: ${stats.total_api_cost_llm?.toFixed(4) || '0.0000'} | Emb: ${stats.total_api_cost_embedding?.toFixed(4) || '0.0000'} | Rerank: ${stats.total_api_cost_rerank?.toFixed(4) || '0.0000'}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -734,10 +779,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
               {/* Main section list */}
               <div className="section-header">
                 <div>
-                  <h2 className="section-title">Danh Sách Dự Án Thầu (RFP)</h2>
-                  <p className="section-subtitle">Xem tiến trình, duyệt câu trả lời và xuất kết quả in-place</p>
+                  <h2 className="section-title">Danh Sách Dự Án Thầu</h2>
                 </div>
-                <button className="btn btn-primary" onClick={() => setModalOpen(true)}>
+                <button className="btn btn-primary" onClick={() => { resetCreateProjectForm(); setModalOpen(true); }}>
                   <Plus size={18} />
                   Tạo dự án mới
                 </button>
@@ -763,14 +807,55 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
                   <FileText size={48} className="text-muted" />
                   <h3>Chưa có dự án nào</h3>
                   <p>Tải lên file RFP đầu tiên để bắt đầu quá trình trích xuất câu hỏi và trả lời tự động bằng AI.</p>
-                  <button className="btn btn-primary" onClick={() => setModalOpen(true)} style={{ marginTop: '16px' }}>
+                  <button className="btn btn-primary" onClick={() => { resetCreateProjectForm(); setModalOpen(true); }} style={{ marginTop: '16px' }}>
                     <Plus size={18} />
                     Tải lên dự án RFP
                   </button>
                 </div>
               ) : (
-                <div className="project-grid">
-                  {projects.map((project) => {
+                <>
+                  {/* Select filters */}
+                  <div className="glass-card" style={{ display: 'flex', gap: '20px', padding: '16px 20px', marginBottom: '20px', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-secondary)' }}>Trạng thái:</span>
+                      <select 
+                        value={filterProjectStatus} 
+                        onChange={(e) => setFilterProjectStatus(e.target.value)}
+                        className="search-input"
+                        style={{ padding: '6px 12px', borderRadius: '6px', fontSize: '13px', width: '160px' }}
+                      >
+                        <option value="ALL">Tất cả trạng thái</option>
+                        <option value="PROCESSING">Đang xử lý</option>
+                        <option value="REVIEWING">Chờ duyệt</option>
+                        <option value="COMPLETED">Hoàn thành</option>
+                        <option value="FAILED">Thất bại</option>
+                        <option value="STOPPED">Đã dừng</option>
+                      </select>
+                    </div>
+                    
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-secondary)' }}>Khách hàng:</span>
+                      <select 
+                        value={filterProjectCustomer} 
+                        onChange={(e) => setFilterProjectCustomer(e.target.value)}
+                        className="search-input"
+                        style={{ padding: '6px 12px', borderRadius: '6px', fontSize: '13px', width: '200px' }}
+                      >
+                        <option value="ALL">Tất cả khách hàng</option>
+                        {uniqueCustomers.map(custName => (
+                          <option key={custName} value={custName}>{custName}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {filteredProjects.length === 0 ? (
+                    <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-secondary)', background: 'rgba(0,0,0,0.01)', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+                      Không tìm thấy dự án nào khớp với bộ lọc đã chọn.
+                    </div>
+                  ) : (
+                    <div className="project-grid">
+                      {filteredProjects.map((project) => {
                     const progressPercent = project.total_rows > 0 
                       ? Math.round((project.processed_rows / project.total_rows) * 100)
                       : 0;
@@ -835,14 +920,21 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
                           </div>
                         </div>
 
-                        <div className="project-card-footer">
-                          <div className="footer-item">
-                            <Clock size={14} />
-                            <span>{new Date(project.created_at).toLocaleDateString('vi-VN')}</span>
+                        <div className="project-card-footer" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '6px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
+                            <div className="footer-item">
+                              <Clock size={14} />
+                              <span>{new Date(project.created_at).toLocaleDateString('vi-VN')}</span>
+                            </div>
+                            <div className="footer-item">
+                              <DollarSign size={14} />
+                              <span>Tổng: ${project.api_cost.toFixed(4)}</span>
+                            </div>
                           </div>
-                          <div className="footer-item">
-                            <DollarSign size={14} />
-                            <span>${project.api_cost.toFixed(4)}</span>
+                          <div style={{ fontSize: '11px', color: 'var(--text-secondary)', display: 'flex', gap: '8px', opacity: 0.8, borderTop: '1px solid rgba(255,255,255,0.03)', paddingTop: '4px', width: '100%', justifyContent: 'space-between' }}>
+                            <span>LLM: ${project.api_cost_llm?.toFixed(4) || '0.0000'}</span>
+                            <span>Emb: ${project.api_cost_embedding?.toFixed(4) || '0.0000'}</span>
+                            <span>Rerank: ${project.api_cost_rerank?.toFixed(4) || '0.0000'}</span>
                           </div>
                         </div>
                       </div>
@@ -851,7 +943,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
                 </div>
               )}
             </>
-          ) : activeTab === 'customers' ? (
+          )}
+        </>
+      ) : activeTab === 'customers' ? (
             <div className="customers-panel">
               {selectedCustomerId ? (
                 /* CUSTOMER DETAIL VIEW */
@@ -936,7 +1030,12 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
                                       </span>
                                     </td>
                                     <td style={{ padding: '12px 16px', color: 'var(--text-secondary)' }}>{new Date(p.created_at).toLocaleDateString('vi-VN')}</td>
-                                    <td style={{ padding: '12px 16px', color: 'var(--text-secondary)', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>${p.api_cost.toFixed(4)}</td>
+                                    <td 
+                                      style={{ padding: '12px 16px', color: 'var(--text-secondary)', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}
+                                      title={`LLM: $${p.api_cost_llm?.toFixed(4) || '0.0000'} | Embedding: $${p.api_cost_embedding?.toFixed(4) || '0.0000'} | Rerank: $${p.api_cost_rerank?.toFixed(4) || '0.0000'}`}
+                                    >
+                                      ${p.api_cost.toFixed(4)}
+                                    </td>
                                   </tr>
                                 ))}
                               </tbody>
@@ -1212,24 +1311,58 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
                     />
                   </div>
                   <div className="form-group">
-                    <label className="form-label">Tên khách hàng</label>
-                    <select 
-                      className="form-input" 
-                      value={selectedProjectCustomerId} 
-                      onChange={(e) => setSelectedProjectCustomerId(e.target.value)}
-                      required
-                    >
-                      <option value="">-- Chọn khách hàng --</option>
-                      {customers.map((c) => (
-                        <option key={c.id} value={c.id}>{c.name}</option>
-                      ))}
-                    </select>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                      <label className="form-label" style={{ margin: 0 }}>Tên khách hàng</label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsNewCustomer(!isNewCustomer);
+                          setWizardNewCustomerName('');
+                          setSelectedProjectCustomerId('');
+                          setSubmitError(null);
+                        }}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: 'var(--primary)',
+                          fontSize: '12px',
+                          cursor: 'pointer',
+                          fontWeight: 500,
+                          padding: 0
+                        }}
+                      >
+                        {isNewCustomer ? 'Chọn từ danh sách' : '+ Tạo mới khách hàng'}
+                      </button>
+                    </div>
+
+                    {isNewCustomer ? (
+                      <input
+                        type="text"
+                        className="form-input"
+                        placeholder="Nhập tên khách hàng mới..."
+                        value={wizardNewCustomerName}
+                        onChange={(e) => setWizardNewCustomerName(e.target.value)}
+                        required
+                      />
+                    ) : (
+                      <select 
+                        className="form-input" 
+                        value={selectedProjectCustomerId} 
+                        onChange={(e) => setSelectedProjectCustomerId(e.target.value)}
+                        required
+                      >
+                        <option value="">-- Chọn khách hàng --</option>
+                        {customers.map((c) => (
+                          <option key={c.id} value={c.id}>{c.name}</option>
+                        ))}
+                      </select>
+                    )}
                   </div>
                   {/* Hãng sản xuất mục tiêu được cấu hình riêng chi tiết cho từng hạng mục ở Bước 2 */}
                   {/* Dòng sản phẩm được dời hoàn toàn sang Bước 2 cấu hình chi tiết theo hạng mục */}
                   
                   <div className="form-group" style={{ marginTop: '24px' }}>
-                    <label className="form-label">Tài liệu yêu cầu thầu (RFP / RFI)</label>
+                    <label className="form-label">Tài liệu yêu cầu thầu</label>
                     {!selectedFile ? (
                       <div className="file-upload-zone">
                         <input 
@@ -1315,8 +1448,28 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
                               <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>
                                 {item.type === 'excel' ? '📊' : '📄'} {item.name}
                               </span>
-                              <button type="button" onClick={() => handleToggleSkip(item.id)} style={{ display: 'flex', alignItems: 'center', gap: '4px', background: 'none', border: 'none', cursor: 'pointer', color: isSkipped ? 'var(--color-danger)' : 'var(--color-success)', fontSize: '12px', fontWeight: 500 }}>
-                                {isSkipped ? <ToggleLeft size={18} /> : <ToggleRight size={18} />}
+                              <button 
+                                type="button" 
+                                onClick={() => { handleToggleSkip(item.id); setSubmitError(null); }} 
+                                style={{ 
+                                  display: 'flex', 
+                                  alignItems: 'center', 
+                                  gap: '6px', 
+                                  background: isSkipped ? 'rgba(239, 68, 68, 0.08)' : 'rgba(34, 197, 94, 0.08)', 
+                                  border: isSkipped ? '1px solid rgba(239, 68, 68, 0.2)' : '1px solid rgba(34, 197, 94, 0.2)', 
+                                  borderRadius: '20px',
+                                  padding: '4px 12px',
+                                  cursor: 'pointer', 
+                                  color: isSkipped ? 'var(--color-danger)' : 'var(--color-success)', 
+                                  fontSize: '12px', 
+                                  fontWeight: 600,
+                                  transition: 'all 0.2s ease',
+                                  minWidth: 'auto',
+                                  minHeight: 'auto',
+                                  height: 'auto'
+                                }}
+                              >
+                                {isSkipped ? <ToggleLeft size={16} /> : <ToggleRight size={16} />}
                                 {isSkipped ? 'Bỏ qua' : 'Phân tích'}
                               </button>
                             </div>
@@ -1327,7 +1480,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
                                   <label style={{ fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '2px', display: 'block' }}>
                                     Hãng sản xuất <span style={{ color: 'var(--color-danger)' }}>*</span>
                                   </label>
-                                  <select className="form-input" style={{ fontSize: '12px', padding: '4px 8px' }} value={mapping?.vendor ?? ''} onChange={(e) => handleVendorChange(item.id, e.target.value)}>
+                                  <select className="form-input" style={{ fontSize: '12px', padding: '4px 8px' }} value={mapping?.vendor ?? ''} onChange={(e) => { handleVendorChange(item.id, e.target.value); setSubmitError(null); }}>
                                     <option value="">-- Chọn hãng --</option>
                                     {availableVendors.map((v) => <option key={v} value={v}>{v}</option>)}
                                   </select>
@@ -1340,9 +1493,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
                                     type="text" 
                                     className="form-input" 
                                     style={{ fontSize: '12px', padding: '4px 8px' }} 
-                                    placeholder="Ví dụ: Catalyst 9300..." 
+                                    placeholder="" 
                                     value={mapping?.models ?? ''} 
-                                    onChange={(e) => handleModelsChange(item.id, e.target.value)}
+                                    onChange={(e) => { handleModelsChange(item.id, e.target.value); setSubmitError(null); }}
                                   />
                                 </div>
                               </div>
@@ -1363,9 +1516,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
               )}
 
               <div className="modal-actions" style={{ marginTop: '20px', borderTop: '1px solid rgba(0,0,0,0.05)', paddingTop: '20px' }}>
-                <button type="button" className="btn btn-secondary" onClick={() => { setModalOpen(false); setWizardStep(1); }}>Hủy</button>
+                <button type="button" className="btn btn-secondary" onClick={() => { setModalOpen(false); resetCreateProjectForm(); }}>Hủy</button>
                 {wizardStep === 2 && (
-                  <button type="button" className="btn btn-secondary" onClick={() => setWizardStep(1)} style={{ marginRight: 'auto' }}>
+                  <button type="button" className="btn btn-secondary" onClick={() => { setWizardStep(1); setSubmitError(null); }} style={{ marginRight: 'auto' }}>
                     Quay lại
                   </button>
                 )}
@@ -1374,7 +1527,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, initialTa
                     {submitting ? 'Đang khởi tạo...' : 'Bắt đầu phân tích'}
                   </button>
                 ) : (
-                  <button type="button" className="btn btn-primary" disabled={!selectedFile || previewing || !projectName || !selectedProjectCustomerId} onClick={() => { if (previewItems.length > 0) setWizardStep(2); else setSubmitError('Vui lòng chờ tệp được phân tích cấu trúc.'); }}>
+                  <button type="button" className="btn btn-primary" disabled={!selectedFile || previewing || !projectName || (!selectedProjectCustomerId && !isNewCustomer)} onClick={() => { if (previewItems.length > 0) { setWizardStep(2); setSubmitError(null); } else setSubmitError('Vui lòng chờ tệp được phân tích cấu trúc.'); }}>
                     Tiếp theo <ChevronRight size={16} />
                   </button>
                 )}

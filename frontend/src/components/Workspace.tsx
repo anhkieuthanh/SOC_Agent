@@ -39,6 +39,10 @@ interface Project {
   result_file_minio_path: string | null;
   zip_file_minio_path: string | null;
   target_vendor: string | null;
+  api_cost?: number;
+  api_cost_llm?: number;
+  api_cost_embedding?: number;
+  api_cost_rerank?: number;
 }
 
 interface WorkspaceProps {
@@ -985,7 +989,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
           <div className="topzone-upload-area">
             <Upload size={24} className="topzone-upload-icon" />
             <div className="topzone-upload-text">
-              <span className="topzone-upload-title">Tải lên tệp yêu cầu kỹ thuật (RFP)</span>
+              <span className="topzone-upload-title">Tải lên tệp yêu cầu kỹ thuật</span>
               <span className="topzone-upload-hint">Hỗ trợ định dạng DOCX và XLSX/XLS</span>
             </div>
           </div>
