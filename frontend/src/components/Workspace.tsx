@@ -1008,7 +1008,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
             fontSize: '14px'
           }}
         >
-          📋 Đối chiếu thầu (Compliance)
+          📋 Đối chiếu thầu
         </button>
         <button
           className={`tab-btn ${activeWorkspaceTab === 'glossary' ? 'active' : ''}`}
@@ -1024,7 +1024,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
             fontSize: '14px'
           }}
         >
-          📖 Từ điển chuyên ngành (Glossary)
+          📖 Từ điển chuyên ngành
         </button>
       </div>
 
@@ -1036,7 +1036,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
         <div className="table-panel glass-card">
           <div className="panel-header">
             <FileText size={18} className="panel-header-icon" />
-            <h3>Bảng Yêu Cầu Kỹ Thuật (RFP Table)</h3>
+            <h3>Bảng Yêu Cầu Kỹ Thuật</h3>
           </div>
 
           <div className="table-controls">
@@ -1231,7 +1231,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
                 Đang chốt và ghi đè file...
               </>
             ) : (
-              'Chốt kết quả (Finalize)'
+              'Chốt kết quả'
             )}
           </button>
 
@@ -1258,7 +1258,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
               style={{ background: 'rgba(99, 102, 241, 0.08)', borderColor: 'rgba(99, 102, 241, 0.2)', color: 'var(--primary)' }}
             >
               <Download size={16} />
-              Tải ZIP tài liệu hãng (References)
+              Tải ZIP tài liệu hãng
             </a>
           )}
         </div>
@@ -1301,7 +1301,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
               onClick={handleRerunProject}
               style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'var(--primary)', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
             >
-              <RefreshCw size={16} /> Chạy lại phân tích (Rerun)
+              <RefreshCw size={16} /> Chạy lại phân tích
             </button>
           </div>
 
@@ -1393,7 +1393,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
                   handleFinalize();
                 }}
               >
-                Xác Nhận Chốt (Finalize)
+                Xác Nhận Chốt
               </button>
             </div>
           </div>
