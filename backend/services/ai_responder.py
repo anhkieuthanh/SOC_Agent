@@ -67,7 +67,6 @@ class AIResponder:
         if has_mapping and not target_models_list:
             logs_list.append("Lỗi: Bảng/sheet có cấu hình mapping cột nhưng không chỉ định dòng sản phẩm thầu hãng.")
             requirement.compliance_status = "NO_DATA"
-            requirement.requirement_spec = requirement.requirement_text
             requirement.bid_spec = "-"
             requirement.reference_text = None
             requirement.response_text = "Không có thông tin dòng sản phẩm tham chiếu. Vui lòng bổ sung tài liệu."
@@ -150,7 +149,6 @@ class AIResponder:
         if not results:
             logs_list.append("Lỗi: Không tìm thấy bất kỳ tài liệu thô hay quan sát nào khớp từ Hindsight Recall.")
             requirement.compliance_status = "NO_DATA"
-            requirement.requirement_spec = requirement.requirement_text
             requirement.bid_spec = "—"
             requirement.reference_text = None
             requirement.response_text = f"Không tìm thấy dữ liệu kỹ thuật của hãng {vendor_name} hỗ trợ yêu cầu này."
@@ -187,7 +185,6 @@ class AIResponder:
                 if not best_item:
                     logs_list.append("Lỗi: Không tìm thấy kết quả nào khớp với các dòng sản phẩm mục tiêu.")
                     requirement.compliance_status = "NO_DATA"
-                    requirement.requirement_spec = requirement.requirement_text
                     requirement.bid_spec = "-"
                     requirement.reference_text = None
                     requirement.response_text = f"Không tìm thấy thông tin kỹ thuật tham chiếu cho dòng sản phẩm '{req_models}'. Vui lòng bổ sung tài liệu."
