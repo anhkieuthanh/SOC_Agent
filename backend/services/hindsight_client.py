@@ -146,6 +146,27 @@ class HindsightClient:
         except Exception as e:
             raise RuntimeError(f"Hindsight connection failed: {e}") from e
 
+    def _delete_single_document_id(self, bank_id: str, doc_id: str) -> None:
+        url = f"{self.base_url}/v1/default/banks/{bank_id}/documents/{doc_id}"
+        headers = {
+            "Authorization": f"Bearer {self.api_key}"
+        }
+        req = urllib.request.Request(
+            url,
+            headers=headers,
+            method="DELETE"
+        )
+        try:
+            with urllib.request.urlopen(req) as response:
+                if response.status not in (200, 204):
+                    raise RuntimeError(f"Unexpected status: {response.status}")
+        except HTTPError as e:
+            if e.code != 404:
+                error_msg = e.read().decode('utf-8')
+                raise RuntimeError(f"Hindsight delete failed for {doc_id} with status {e.code}: {error_msg}") from e
+        except Exception as e:
+            raise RuntimeError(f"Hindsight connection failed during delete for {doc_id}: {e}") from e
+
     def delete_document(self, document_id: str, bank_id: str = "default") -> None:
         """Xóa tài liệu và các vector lưu trữ tương ứng khỏi Hindsight."""
         # 1. Lấy danh sách các tài liệu trong bank để quét theo prefix
@@ -166,26 +187,15 @@ class HindsightClient:
         if not target_ids:
             target_ids = [document_id] # Fallback
             
-        for t_id in target_ids:
-            url = f"{self.base_url}/v1/default/banks/{bank_id}/documents/{t_id}"
-            headers = {
-                "Authorization": f"Bearer {self.api_key}"
-            }
-            req = urllib.request.Request(
-                url,
-                headers=headers,
-                method="DELETE"
-            )
-            try:
-                with urllib.request.urlopen(req) as response:
-                    if response.status not in (200, 204):
-                        raise RuntimeError(f"Unexpected status: {response.status}")
-            except HTTPError as e:
-                if e.code != 404:
-                    error_msg = e.read().decode('utf-8')
-                    raise RuntimeError(f"Hindsight delete failed for {t_id} with status {e.code}: {error_msg}") from e
-            except Exception as e:
-                raise RuntimeError(f"Hindsight connection failed during delete for {t_id}: {e}") from e
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        with ThreadPoolExecutor(max_workers=min(len(target_ids), 10)) as executor:
+            futures = [
+                executor.submit(self._delete_single_document_id, bank_id, t_id)
+                for t_id in target_ids
+            ]
+            for future in as_completed(futures):
+                # Ném lỗi nếu có luồng con nào bị lỗi
+                future.result()
 
     def get_document(self, document_id: str, bank_id: str = "default") -> dict:
         """Lấy thông tin chi tiết tài liệu từ Hindsight."""

@@ -3,7 +3,7 @@ import re
 from datetime import datetime
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Form
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, delete
 
@@ -24,8 +24,7 @@ class ProjectBriefResponse(BaseModel):
     created_at: datetime
     api_cost: float
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class HindsightDocResponse(BaseModel):
     id: str

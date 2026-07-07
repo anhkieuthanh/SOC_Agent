@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Q
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update, delete, func
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from sqlalchemy.orm import joinedload
 from backend.database.config import get_db, SyncSessionLocal
@@ -38,8 +38,7 @@ class ProjectResponse(BaseModel):
     target_vendor: Optional[str] = None
     target_models: Optional[str] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class RequirementResponse(BaseModel):
     id: uuid.UUID
@@ -57,8 +56,7 @@ class RequirementResponse(BaseModel):
     sheet_name: Optional[str] = None
     table_index: Optional[int] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 # Response models for history
 class RequirementHistoryResponse(BaseModel):
@@ -75,8 +73,7 @@ class RequirementHistoryResponse(BaseModel):
     updated_at: datetime
     updated_by: str
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class ChatRequest(BaseModel):
     message: str

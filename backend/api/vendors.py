@@ -6,7 +6,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, distinct, case
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from backend.database.config import get_db
 from backend.database.models import VendorDocument, RequirementReference
@@ -37,8 +37,7 @@ class VendorDocumentResponse(BaseModel):
     ingestion_error: Optional[str] = None
     uploaded_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class CreateVendorFolderRequest(BaseModel):

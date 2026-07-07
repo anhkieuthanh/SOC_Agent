@@ -2,6 +2,7 @@ import os
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, declarative_base
+from pydantic import ConfigDict
 from pydantic_settings import BaseSettings
 
 # Tìm đường dẫn tuyệt đối tới tệp .env ở thư mục gốc
@@ -11,9 +12,7 @@ ENV_FILE_PATH = os.path.join(ROOT_DIR, '.env')
 class Settings(BaseSettings):
     DATABASE_URL: str
     
-    class Config:
-        env_file = ENV_FILE_PATH
-        extra = "ignore"
+    model_config = ConfigDict(env_file=ENV_FILE_PATH, extra="ignore")
 
 settings = Settings()
 
