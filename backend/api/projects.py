@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict
 
 from sqlalchemy.orm import joinedload
 from backend.database.config import get_db, SyncSessionLocal
-from backend.database.models import Project, ProjectRequirement, RequirementHistory, Customer, DictionaryTerm
+from backend.database.models import Project, ProjectRequirement, RequirementHistory, Customer, DictionaryTerm, RequirementReference
 from backend.storage.minio_client import MinIOStorage
 from backend.services.validation import validate_rfp_file, ValidationError
 from backend.services.overwriter import InPlaceOverwriter
@@ -55,6 +55,7 @@ class RequirementResponse(BaseModel):
     row_index: int
     sheet_name: Optional[str] = None
     table_index: Optional[int] = None
+    translated_query: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
