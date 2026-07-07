@@ -4,6 +4,7 @@ import re
 import os
 import urllib.request
 from urllib.error import HTTPError
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from sqlalchemy.orm import Session
 from backend.database.models import ProjectRequirement, VendorDocument, RequirementReference
 from backend.services.hindsight_client import HindsightClient, get_bank_id_for_vendor
@@ -88,22 +89,31 @@ class AIResponder:
         if requirement.requirement_spec:
             query_text += f" - {requirement.requirement_spec}"
 
-        logs_list.append(f"Gửi truy vấn sang Hindsight: '{query_text}'")
+        logs_list.append(f"Gửi truy vấn song song sang Hindsight: '{query_text}'")
         results = []
-        for b_id in [vendor_bank, cust_bank, exp_bank]:
-            try:
-                recall_data = self._call_hindsight_recall(query_text, b_id)
-                b_results = recall_data.get("results", [])
-                results.extend(b_results)
-                logs_list.append(f"  - Tìm kiếm trong bank '{b_id}': Lấy về {len(b_results)} kết quả.")
-            except Exception as e:
-                # Bỏ qua nếu bank 404 (chưa tồn tại)
-                if "404" in str(e) or "not found" in str(e).lower():
-                    logs_list.append(f"  - Bank '{b_id}' chưa tồn tại (bỏ qua).")
-                    continue
-                # Ghi nhận các lỗi kết nối/xác thực khác
-                logs_list.append(f"  - LỖI truy vấn bank '{b_id}': {str(e)}")
-                print(f"Recall failed for bank {b_id}: {str(e)}")
+        banks_to_query = [vendor_bank, cust_bank, exp_bank]
+        
+        with ThreadPoolExecutor(max_workers=len(banks_to_query)) as executor:
+            future_to_bank = {
+                executor.submit(self._call_hindsight_recall, query_text, b_id): b_id
+                for b_id in banks_to_query
+            }
+            
+            for future in as_completed(future_to_bank):
+                b_id = future_to_bank[future]
+                try:
+                    recall_data = future.result()
+                    b_results = recall_data.get("results", [])
+                    results.extend(b_results)
+                    logs_list.append(f"  - Tìm kiếm trong bank '{b_id}': Lấy về {len(b_results)} kết quả.")
+                except Exception as e:
+                    # Bỏ qua nếu bank 404 (chưa tồn tại)
+                    if "404" in str(e) or "not found" in str(e).lower():
+                        logs_list.append(f"  - Bank '{b_id}' chưa tồn tại (bỏ qua).")
+                        continue
+                    # Ghi nhận các lỗi kết nối/xác thực khác
+                    logs_list.append(f"  - LỖI truy vấn bank '{b_id}': {str(e)}")
+                    print(f"Recall failed for bank {b_id}: {str(e)}")
 
         if not results:
             logs_list.append("Lỗi: Không tìm thấy bất kỳ tài liệu thô hay quan sát nào khớp từ Hindsight Recall.")
