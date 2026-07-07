@@ -60,6 +60,7 @@ class ProjectRequirement(Base):
     table_index = Column(Integer, nullable=True)
     coordinate_metadata = Column(JSONB, nullable=True)
     processing_log = Column(TEXT, nullable=True)
+    translated_query = Column(String(512), nullable=True)
 
     project = relationship("Project", back_populates="requirements")
     history = relationship("RequirementHistory", back_populates="requirement", cascade="all, delete-orphan")
