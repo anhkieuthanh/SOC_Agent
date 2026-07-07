@@ -141,3 +141,13 @@ class Customer(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
     
     projects = relationship("Project", back_populates="customer")
+
+class DictionaryTerm(Base):
+    __tablename__ = "dictionary_terms"
+    
+    id = Column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id = Column(Uuid, ForeignKey("projects.id", ondelete="SET NULL"), nullable=True)
+    vietnamese_term = Column(String(255), unique=True, nullable=False)
+    english_translation = Column(String(255), nullable=False)
+    is_approved = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
