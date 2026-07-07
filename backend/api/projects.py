@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict
 
 from sqlalchemy.orm import joinedload
 from backend.database.config import get_db, SyncSessionLocal
-from backend.database.models import Project, ProjectRequirement, RequirementHistory, Customer
+from backend.database.models import Project, ProjectRequirement, RequirementHistory, Customer, DictionaryTerm
 from backend.storage.minio_client import MinIOStorage
 from backend.services.validation import validate_rfp_file, ValidationError
 from backend.services.overwriter import InPlaceOverwriter
@@ -92,6 +92,26 @@ class RequirementUpdateRequest(BaseModel):
 class ContributeKnowledgeRequest(BaseModel):
     comment_text: str
     target_bank: str
+
+
+class GlossaryTermResponse(BaseModel):
+    id: uuid.UUID
+    project_id: Optional[uuid.UUID] = None
+    vietnamese_term: str
+    english_translation: str
+    is_approved: bool
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class SaveGlossaryTermRequest(BaseModel):
+    vietnamese_term: str
+    english_translation: str
+
+
+class ApproveGlossaryTermsRequest(BaseModel):
+    term_ids: List[uuid.UUID]
 
 # --- API Endpoints ---
 
@@ -1190,5 +1210,119 @@ async def global_chat(payload: ChatRequest, db: AsyncSession = Depends(get_db)):
         
     final_message = intro + "\n".join(formatted_sources)
     return ChatResponse(success=True, message=final_message)
+
+
+@router.get("/api/projects/{project_id}/glossary", response_model=List[GlossaryTermResponse])
+async def get_project_glossary(
+    project_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db)
+):
+    """Lấy danh sách từ điển của dự án (từ điển đã duyệt + đề xuất của dự án hiện tại)."""
+    result = await db.execute(
+        select(DictionaryTerm)
+        .filter(
+            (DictionaryTerm.project_id == project_id) | 
+            (DictionaryTerm.is_approved == True)
+        )
+        .order_by(DictionaryTerm.vietnamese_term)
+    )
+    terms = result.scalars().all()
+    return terms
+
+
+@router.post("/api/projects/{project_id}/glossary/save", response_model=GlossaryTermResponse)
+async def save_glossary_term(
+    project_id: uuid.UUID,
+    payload: SaveGlossaryTermRequest,
+    db: AsyncSession = Depends(get_db)
+):
+    """Lưu hoặc cập nhật bản dịch tiếng Anh của từ khóa."""
+    result = await db.execute(
+        select(DictionaryTerm).filter(DictionaryTerm.vietnamese_term == payload.vietnamese_term)
+    )
+    term = result.scalars().first()
+    if term:
+        term.english_translation = payload.english_translation
+        # Nếu chưa được duyệt thì gán thuộc về project hiện tại
+        if not term.is_approved:
+            term.project_id = project_id
+    else:
+        term = DictionaryTerm(
+            project_id=project_id,
+            vietnamese_term=payload.vietnamese_term,
+            english_translation=payload.english_translation,
+            is_approved=False
+        )
+        db.add(term)
+    await db.commit()
+    await db.refresh(term)
+    return term
+
+
+@router.post("/api/projects/{project_id}/glossary/approve")
+async def approve_glossary_terms(
+    project_id: uuid.UUID,
+    payload: ApproveGlossaryTermsRequest,
+    db: AsyncSession = Depends(get_db)
+):
+    """Duyệt danh sách từ khóa đề xuất để nâng lên cấp toàn cục."""
+    for term_id in payload.term_ids:
+        result = await db.execute(
+            select(DictionaryTerm).filter(DictionaryTerm.id == term_id)
+        )
+        term = result.scalars().first()
+        if term:
+            term.is_approved = True
+            term.project_id = None
+    await db.commit()
+    return {"success": True}
+
+
+@router.post("/api/projects/{project_id}/rerun")
+async def rerun_project_analysis(
+    project_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db)
+):
+    """Xóa kết quả cũ và kích hoạt Celery phân tích lại dự án."""
+    result = await db.execute(
+        select(Project).filter(Project.id == project_id)
+    )
+    project = result.scalars().first()
+    if not project:
+         raise HTTPException(status_code=404, detail="Project not found")
+
+    # 1. Xóa các requirement và history/reference liên quan
+    req_ids_result = await db.execute(
+        select(ProjectRequirement.id).filter(ProjectRequirement.project_id == project_id)
+    )
+    req_ids = req_ids_result.scalars().all()
+
+    if req_ids:
+        # Delete requirement history
+        await db.execute(
+            delete(RequirementHistory).filter(RequirementHistory.requirement_id.in_(req_ids))
+        )
+        # Delete references
+        await db.execute(
+            delete(RequirementReference).filter(RequirementReference.requirement_id.in_(req_ids))
+        )
+        # Delete project requirements
+        await db.execute(
+            delete(ProjectRequirement).filter(ProjectRequirement.id.in_(req_ids))
+        )
+
+    # 2. Reset project state
+    project.status = "PROCESSING"
+    project.processed_rows = 0
+    project.elapsed_time_seconds = None
+    project.api_cost = 0.0
+
+    await db.commit()
+
+    # 3. Kích hoạt Celery task chạy lại
+    from backend.worker.tasks import process_rfp_task
+    process_rfp_task.delay(str(project_id))
+
+    return {"success": True}
 
 
