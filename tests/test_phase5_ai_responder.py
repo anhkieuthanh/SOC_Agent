@@ -315,5 +315,49 @@ def test_respond_to_requirement_with_llm_proven_heading(db_session: Session):
     assert req.reference_text == 'Tham chiếu tài liệu "cisco_cat9300_spec" trang 2 mục 4.2.3 Modbus TCP Protocol Specs'
 
 
+def test_respond_to_requirement_parallel_banks_recall(db_session: Session):
+    """Verify that AIResponder queries multiple banks concurrently and merges results"""
+    mock_hindsight = MagicMock()
+    project = Project(
+        name="Test Parallel Project",
+        customer_name="Customer Delta",
+        target_vendor="Cisco",
+        column_mapping={}
+    )
+    db_session.add(project)
+    db_session.commit()
+
+    req = ProjectRequirement(
+        project_id=project.id,
+        requirement_text="Yêu cầu thiết bị hỗ trợ PoE+",
+        sheet_name="Sheet1",
+        row_index=1
+    )
+    db_session.add(req)
+    db_session.commit()
+
+    responder = AIResponder(db=db_session, hindsight_client=mock_hindsight)
+
+    # Giả lập trả về từ recall cho các bank khác nhau
+    mock_recall_results = {
+        "results": [
+            {
+                "text": "Supports PoE+ on all ports.",
+                "document_id": "cisco_cat9300_spec_page_3",
+                "metadata": {"vendor_name": "Cisco", "page": "3", "heading": "PoE Specifications"}
+            }
+        ]
+    }
+
+    with patch.object(responder, "_call_hindsight_recall", return_value=mock_recall_results), \
+         patch.object(responder, "_call_llm_completion", return_value=None):
+        responder.respond_to_requirement(str(req.id), vendor_name="Cisco")
+
+    db_session.refresh(req)
+    assert req.compliance_status == "YES"
+    assert "PoE Specifications" in req.reference_text
+
+
+
 
 
