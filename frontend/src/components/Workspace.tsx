@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ArrowLeft, Check, X, Download, AlertCircle, RefreshCw, FileText, FileCheck2, Search, History, Upload, Edit3, Square, MessageSquare } from 'lucide-react';
-import { List } from 'react-window';
 import './Workspace.css';
 
 interface Requirement {
@@ -1149,31 +1148,32 @@ export const Workspace: React.FC<WorkspaceProps> = ({ projectId, onBack }) => {
               const endIndex = startIndex + pageSize;
               const slicedRequirements = filteredRequirements.slice(startIndex, endIndex);
               return (
-                <List
-                  rowCount={slicedRequirements.length}
-                  rowHeight={64}
-                  rowComponent={RequirementRow as any}
-                  rowProps={{ 
-                    requirements: slicedRequirements, 
-                    onApprove: handleApprove, 
-                    onReject: handleReject,
-                    selectedIds,
-                    onToggleSelect: handleToggleSelect,
-                    onShowHistory: handleShowHistory,
-                    editingRequirementId,
-                    onDoubleClickRow: handleDoubleClickRow,
-                    onSaveEdit: handleSaveEdit,
-                    onCancelEdit: handleCancelEdit,
-                    editComplianceStatus,
-                    setEditComplianceStatus,
-                    editBidSpec,
-                    setEditBidSpec,
-                    editReferenceText,
-                    setEditReferenceText,
-                    onOpenCommentModal: handleOpenCommentModal
-                  } as any}
-                  style={{ height: Math.min(slicedRequirements.length * 64 + 10, 1610), width: '100%' }}
-                />
+                <div style={{ width: '100%' }}>
+                  {slicedRequirements.map((req, idx) => (
+                    <RequirementRow
+                      key={req.id}
+                      index={idx}
+                      style={{}}
+                      requirements={slicedRequirements}
+                      onApprove={handleApprove}
+                      onReject={handleReject}
+                      selectedIds={selectedIds}
+                      onToggleSelect={handleToggleSelect}
+                      onShowHistory={handleShowHistory}
+                      editingRequirementId={editingRequirementId}
+                      onDoubleClickRow={handleDoubleClickRow}
+                      onSaveEdit={handleSaveEdit}
+                      onCancelEdit={handleCancelEdit}
+                      editComplianceStatus={editComplianceStatus}
+                      setEditComplianceStatus={setEditComplianceStatus}
+                      editBidSpec={editBidSpec}
+                      setEditBidSpec={setEditBidSpec}
+                      editReferenceText={editReferenceText}
+                      setEditReferenceText={setEditReferenceText}
+                      onOpenCommentModal={handleOpenCommentModal}
+                    />
+                  ))}
+                </div>
               );
             })()}
           </div>

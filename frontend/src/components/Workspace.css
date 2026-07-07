@@ -315,7 +315,7 @@
   padding-right: 16px;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .col-spec {
@@ -324,7 +324,7 @@
   padding-right: 16px;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .col-status {
@@ -340,7 +340,7 @@
   padding-right: 16px;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .col-ref {
@@ -349,7 +349,7 @@
   padding-right: 16px;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .col-actions {
@@ -363,6 +363,7 @@
 .table-row-item {
   display: flex;
   align-items: center;
+  padding: 14px 0;
   border-bottom: 1px solid var(--border-color);
   font-size: 0.875rem;
   transition: all 0.2s ease;
