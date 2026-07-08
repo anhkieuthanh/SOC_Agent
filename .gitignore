@@ -9,3 +9,4 @@ agent
 .pytest_cache
 Init
 docs
+.worktrees/
